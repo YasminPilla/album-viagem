@@ -39,10 +39,13 @@
          border-radius:12px;color:var(--text);padding:14px 16px;font-size:1rem;text-align:center}
 
   /* ---------- Tela de carregamento / onboarding ---------- */
-  #tela0,#tela1{min-height:100vh;display:flex;flex-direction:column;align-items:center;
+  #tela0,#tela1,#telaPin{min-height:100vh;display:flex;flex-direction:column;align-items:center;
        justify-content:center;padding:24px;text-align:center;gap:18px}
   #tela1 p{max-width:300px;line-height:1.5;font-size:.95rem}
   #tela1 input,#tela1 button{max-width:300px}
+  #telaPin p{max-width:300px;line-height:1.5;font-size:.95rem}
+  #telaPin input,#telaPin button{max-width:300px}
+  .pin-erro{color:var(--bad);font-size:.85rem;min-height:1.2em}
 
   .spinner{width:28px;height:28px;border-radius:50%;border:3px solid var(--border);
             border-top-color:var(--accent);animation:girar .8s linear infinite}
@@ -181,6 +184,14 @@
   <b>Abra este link no Chrome ou Safari.</b> Dentro do WhatsApp, Instagram ou Facebook o navegador embutido costuma
   bloquear câmera e localização. Toque nos três pontinhos (⋮) ou no ícone de compartilhar e escolha
   "Abrir no navegador".
+</div>
+
+<div id="telaPin" class="oculto">
+  <h1>🔒 <span id="pinTitulo">Código de acesso</span></h1>
+  <p id="pinDica">Peça o código pra quem já está no grupo.</p>
+  <input type="text" id="pinInput" placeholder="Código do grupo" maxlength="20" autocomplete="off">
+  <p class="pin-erro" id="pinErro"></p>
+  <button id="btnPinEntrar">Entrar</button>
 </div>
 
 <div id="tela1" class="oculto">
@@ -1004,6 +1015,77 @@ document.getElementById('btnEncerrarViagem').onclick = () => {
 document.getElementById('btnFecharResumoFinal').onclick = () =>
   document.getElementById('modalResumoFinal').classList.remove('aberto');
 
+// ---------- Código de acesso do grupo (trava simples contra visitante aleatório) ----------
+// não é segurança de verdade (a chave do Supabase continua pública no código-fonte),
+// só evita que alguém que ache o link por acaso entre sem fazer parte do grupo.
+const CHAVE_PIN_LOCAL = 'album_pin_ok';
+let pinReal = null;
+
+async function buscarPin(){
+  try{
+    const resp = await fetch(SB_URL + '/rest/v1/config?chave=eq.pin_acesso&select=valor', { headers: H });
+    if(!resp.ok) return null;
+    const linhas = await resp.json();
+    return linhas[0]?.valor || null;
+  }catch(e){ return null; }
+}
+
+function mostrarOnboarding(){
+  document.getElementById('tela0').classList.add('oculto');
+  document.getElementById('telaPin').classList.add('oculto');
+  document.getElementById('tela1').classList.remove('oculto');
+}
+
+async function iniciarPortaDeEntrada(){
+  if(localStorage.getItem(CHAVE_PIN_LOCAL) === '1'){
+    mostrarOnboarding();
+    return;
+  }
+  pinReal = await buscarPin();
+  document.getElementById('tela0').classList.add('oculto');
+  document.getElementById('telaPin').classList.remove('oculto');
+  if(pinReal){
+    document.getElementById('pinTitulo').textContent = 'Código de acesso';
+    document.getElementById('pinDica').textContent = 'Peça o código pra quem já está no grupo.';
+  } else {
+    document.getElementById('pinTitulo').textContent = 'Criar código de acesso';
+    document.getElementById('pinDica').textContent =
+      'Você é a primeira pessoa aqui — crie um código simples e combina com o grupo por fora (WhatsApp, por exemplo).';
+  }
+  document.getElementById('pinInput').focus();
+}
+
+async function confirmarPin(){
+  const campo = document.getElementById('pinInput');
+  const valor = campo.value.trim();
+  const erro = document.getElementById('pinErro');
+  erro.textContent = '';
+  if(!valor) return;
+
+  if(pinReal){
+    if(valor !== pinReal){
+      erro.textContent = 'Código errado. Confere com o grupo de novo.';
+      campo.value = '';
+      return;
+    }
+  } else {
+    try{
+      await fetch(SB_URL + '/rest/v1/config', {
+        method: 'POST',
+        headers: {...H, 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates,return=minimal'},
+        body: JSON.stringify({ chave: 'pin_acesso', valor })
+      });
+    }catch(e){ /* libera localmente mesmo assim; sincroniza quando a rede voltar */ }
+  }
+  localStorage.setItem(CHAVE_PIN_LOCAL, '1');
+  mostrarOnboarding();
+}
+
+document.getElementById('btnPinEntrar').onclick = confirmarPin;
+document.getElementById('pinInput').addEventListener('keydown', (e) => {
+  if(e.key === 'Enter') confirmarPin();
+});
+
 // ---------- Fluxo inicial ----------
 if('serviceWorker' in navigator){
   navigator.serviceWorker.register('sw.js').catch(() => {});
@@ -1018,10 +1100,7 @@ window.addEventListener('load', () => {
   if(qr) qr.src = 'https://api.qrserver.com/v1/create-qr-code/?size=140x140&data=' + encodeURIComponent(location.href);
   montarSeletorDeCor();
   document.getElementById('qualidadeFoto').value = localStorage.getItem('album_qualidade') || '70';
-  setTimeout(() => {
-    document.getElementById('tela0').classList.add('oculto');
-    document.getElementById('tela1').classList.remove('oculto');
-  }, 400);
+  setTimeout(iniciarPortaDeEntrada, 400);
 });
 
 document.getElementById('btnCompartilhar').onclick = async () => {

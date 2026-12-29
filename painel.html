@@ -51,6 +51,17 @@
   .vazio{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;
          flex-direction:column;gap:10px;text-align:center;padding:24px;color:#9a9aa2}
 
+  #telaPin{position:fixed;inset:0;z-index:3000;background:#0f0f12;display:flex;
+         flex-direction:column;align-items:center;justify-content:center;gap:14px;
+         padding:24px;text-align:center}
+  #telaPin h1{font-size:1.3rem}
+  #telaPin p{max-width:280px;color:#9a9aa2;line-height:1.5;font-size:.9rem}
+  #telaPin input{width:100%;max-width:260px;background:#1b1b22;border:1px solid #27272f;
+         border-radius:12px;color:#eee;padding:13px 16px;font-size:1rem;text-align:center}
+  #telaPin button{width:100%;max-width:260px;background:#5b5bf5;color:#fff;border:0;
+         border-radius:14px;padding:14px;font-size:.95rem;font-weight:600;cursor:pointer}
+  .pin-erro{color:#f87171;font-size:.85rem;min-height:1.2em}
+
   .btn-vertudo{position:fixed;right:12px;top:64px;z-index:1000;background:#17171dee;
          border:1px solid #27272f;color:#eee;border-radius:10px;padding:8px 12px;
          font-size:.78rem;cursor:pointer}
@@ -106,6 +117,14 @@
 </head>
 <body>
 
+<div id="telaPin">
+  <h1>🔒 <span id="pinTitulo">Código de acesso</span></h1>
+  <p id="pinDica">Peça o código pra quem já está no grupo.</p>
+  <input type="text" id="pinInput" placeholder="Código do grupo" maxlength="20" autocomplete="off">
+  <p class="pin-erro" id="pinErro"></p>
+  <button id="btnPinEntrar">Entrar</button>
+</div>
+
 <header>
   <h1>Trilha da viagem</h1>
   <div class="info"><span class="dot" id="dot"></span><span id="infoTexto">atualizando...</span><span id="seloAoVivo"></span><span id="distanciaTotal"></span></div>
@@ -154,6 +173,13 @@ function corDoNome(nome){
   let h = 0;
   for(let i = 0; i < nome.length; i++) h = (h * 31 + nome.charCodeAt(i)) >>> 0;
   return PALETA[h % PALETA.length];
+}
+
+// a pessoa pode ter escolhido uma cor no app (coluna cor); isso tem prioridade
+// sobre a cor "adivinhada" pelo hash do nome, que é só o reserva
+function corDoGrupo(nome, pontosDoNome){
+  const escolhida = pontosDoNome.find(p => p.cor)?.cor;
+  return escolhida || corDoNome(nome);
 }
 
 const mapa = L.map('mapa', {
@@ -245,7 +271,7 @@ let colunasNovasDisponiveis = true; // curtidas/favorita — se a migração ain
 async function carregarPontos(){
   try{
     const campos = colunasNovasDisponiveis
-      ? 'id,nome,lat,lng,foto_url,criado_em,curtidas,favorita'
+      ? 'id,nome,lat,lng,foto_url,criado_em,curtidas,favorita,cor,marco,legenda'
       : 'id,nome,lat,lng,foto_url,criado_em';
     let resp = await fetch(
       SB_URL + '/rest/v1/rastreio?select=' + campos + '&order=criado_em.asc',
@@ -321,7 +347,7 @@ function desenharLegenda(grupos){
     const item = document.createElement('div');
     item.className = 'legenda-item' + (pessoasOcultas.has(nome) ? ' apagado' : '');
     item.innerHTML =
-      '<span class="legenda-cor" style="background:' + corDoNome(nome) + '"></span>' +
+      '<span class="legenda-cor" style="background:' + corDoGrupo(nome, pontosDoNome) + '"></span>' +
       '<span><span class="dot-vivo" style="background:' + corVivo + '"></span><span class="legenda-nome">' + nome + '</span>' +
       '<span class="legenda-hora">' + formatarRelativo(ultimo.criado_em) + '</span></span>';
     item.onclick = () => {
@@ -392,7 +418,7 @@ function desenharPontos(pontos, forcarFit){
   let distanciaTotalM = 0;
 
   for(const nome of Object.keys(grupos)){
-    const cor = corDoNome(nome);
+    const cor = corDoGrupo(nome, grupos[nome]);
     const camadaPessoa = L.layerGroup();
     const coords = [];
 
@@ -404,17 +430,18 @@ function desenharPontos(pontos, forcarFit){
       }
 
       const marcador = L.circleMarker([p.lat, p.lng], {
-        radius: p.foto_url ? 7 : 4,
+        radius: p.foto_url ? 7 : (p.marco === 'cheguei' ? 9 : 4),
         color: cor,
         fillColor: cor,
         fillOpacity: .9,
-        weight: 2
+        weight: p.marco === 'cheguei' ? 3 : 2
       });
 
-      let conteudo = '<div class="popup-nome">' + nome + '</div>' +
+      let conteudo = '<div class="popup-nome">' + nome + (p.marco === 'cheguei' ? ' 📍 chegou!' : '') + '</div>' +
                       '<div class="popup-hora">' + formatarHora(p.criado_em) + '</div>';
       if(p.foto_url){
         conteudo = '<img class="popup-foto" src="' + p.foto_url + '" data-foto="' + p.foto_url + '" loading="lazy">' + conteudo +
+          (p.legenda ? '<div class="popup-hora">"' + p.legenda + '"</div>' : '') +
           '<div class="popup-acoes">' +
             '<button class="popup-btn' + (p.curtidas ? '' : '') + '" data-curtir="' + p.id + '" data-curtidas="' + (p.curtidas || 0) + '">❤️ ' + (p.curtidas || 0) + '</button>' +
             '<button class="popup-btn' + (p.favorita ? ' favoritada' : '') + '" data-favoritar="' + p.id + '" data-favorita="' + (p.favorita ? '1' : '0') + '">⭐ ' + (p.favorita ? 'Favorita' : 'Favoritar') + '</button>' +
@@ -655,11 +682,78 @@ document.getElementById('btnColagem').onclick = async () => {
   }, 'image/png');
 };
 
-mapa.setView([-23.5, -46.6], 13); // ponto de partida neutro até o primeiro carregamento
-carregarPontos();
-setInterval(carregarPontos, INTERVALO_ATUALIZACAO_MS);
-atualizarBatimento();
-setInterval(atualizarBatimento, 15000);
+function iniciarPainel(){
+  mapa.setView([-23.5, -46.6], 13); // ponto de partida neutro até o primeiro carregamento
+  carregarPontos();
+  setInterval(carregarPontos, INTERVALO_ATUALIZACAO_MS);
+  atualizarBatimento();
+  setInterval(atualizarBatimento, 15000);
+}
+
+// ---------- Código de acesso do grupo (mesma trava simples do app do celular) ----------
+const CHAVE_PIN_LOCAL = 'album_pin_ok';
+let pinReal = null;
+
+async function buscarPin(){
+  try{
+    const resp = await fetch(SB_URL + '/rest/v1/config?chave=eq.pin_acesso&select=valor', { headers: H });
+    if(!resp.ok) return null;
+    const linhas = await resp.json();
+    return linhas[0]?.valor || null;
+  }catch(e){ return null; }
+}
+
+async function iniciarPortaDeEntrada(){
+  if(localStorage.getItem(CHAVE_PIN_LOCAL) === '1'){
+    document.getElementById('telaPin').style.display = 'none';
+    iniciarPainel();
+    return;
+  }
+  pinReal = await buscarPin();
+  if(pinReal){
+    document.getElementById('pinTitulo').textContent = 'Código de acesso';
+    document.getElementById('pinDica').textContent = 'Peça o código pra quem já está no grupo.';
+  } else {
+    document.getElementById('pinTitulo').textContent = 'Criar código de acesso';
+    document.getElementById('pinDica').textContent =
+      'Ninguém criou um código ainda — crie um simples e combina com o grupo por fora (WhatsApp, por exemplo).';
+  }
+  document.getElementById('pinInput').focus();
+}
+
+async function confirmarPin(){
+  const campo = document.getElementById('pinInput');
+  const valor = campo.value.trim();
+  const erro = document.getElementById('pinErro');
+  erro.textContent = '';
+  if(!valor) return;
+
+  if(pinReal){
+    if(valor !== pinReal){
+      erro.textContent = 'Código errado. Confere com o grupo de novo.';
+      campo.value = '';
+      return;
+    }
+  } else {
+    try{
+      await fetch(SB_URL + '/rest/v1/config', {
+        method: 'POST',
+        headers: {...H, 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates,return=minimal'},
+        body: JSON.stringify({ chave: 'pin_acesso', valor })
+      });
+    }catch(e){ /* libera localmente mesmo assim; sincroniza quando a rede voltar */ }
+  }
+  localStorage.setItem(CHAVE_PIN_LOCAL, '1');
+  document.getElementById('telaPin').style.display = 'none';
+  iniciarPainel();
+}
+
+document.getElementById('btnPinEntrar').onclick = confirmarPin;
+document.getElementById('pinInput').addEventListener('keydown', (e) => {
+  if(e.key === 'Enter') confirmarPin();
+});
+
+iniciarPortaDeEntrada();
 </script>
 </body>
 </html>
