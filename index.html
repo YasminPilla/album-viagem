@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0f0f12">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
 <title>Álbum de Viagem</title>
 <style>
   :root{
@@ -93,6 +95,17 @@
   .contador span{font-size:.72rem;color:var(--dim);display:block}
   .contador b{color:var(--text);font-size:1.25rem;font-weight:700;display:block;margin-top:2px}
 
+  .resumo-texto{font-size:.9rem;color:var(--text);line-height:1.5}
+  .resumo-texto b{color:var(--accent)}
+
+  .feed-dia{font-size:.7rem;text-transform:uppercase;letter-spacing:.05em;color:var(--dim2);
+            font-weight:700;padding:10px 0 4px}
+  .feed-dia:first-child{padding-top:0}
+
+  .qrcode{display:block;margin:0 auto;border-radius:12px;background:#fff;padding:8px}
+  .acoes-convite{display:flex;gap:10px}
+  .acoes-convite button{font-size:.85rem;padding:12px}
+
   #btns{display:flex;gap:10px}
   #btns button{padding:14px 10px;font-size:.88rem}
 
@@ -120,7 +133,10 @@
        box-shadow:0 8px 24px rgba(0,0,0,.4)}
   .toast-captura.mostrar{opacity:1;transform:translateX(-50%) translateY(0)}
   .toast-captura img{width:40px;height:40px;object-fit:cover;border-radius:9px;flex-shrink:0}
+  .toast-texto-coluna{display:flex;flex-direction:column;gap:6px;align-items:flex-start}
   .toast-captura span{font-size:.82rem;color:var(--text);text-align:left;line-height:1.3}
+  .toast-captura button.pequeno{background:var(--card2);color:var(--bad);border:1px solid var(--border);
+         border-radius:8px;padding:5px 10px;font-size:.75rem;width:auto}
 </style>
 </head>
 <body>
@@ -141,12 +157,18 @@
   <p>Guarde os melhores momentos da viagem, com local e fotos de cada pessoa do grupo, tudo junto num só lugar.</p>
   <input type="text" id="nomeInput" placeholder="Seu nome (aparece pros amigos)" maxlength="30">
   <button id="start">Começar álbum</button>
+
+  <img id="qrConvite" class="qrcode" width="140" height="140" alt="QR code pra entrar no álbum">
+  <div class="acoes-convite">
+    <button id="btnCompartilhar" class="secundario pequeno" style="width:auto;flex:1">🔗 Compartilhar link</button>
+  </div>
 </div>
 
 <div id="tela2" class="oculto">
   <header class="appbar">
     <div class="appbar-linha">
       <h1>🧭 Álbum ativo</h1>
+      <button id="btnTrocarNome" class="secundario pequeno" style="width:auto">Trocar nome</button>
     </div>
     <p id="statusTexto" class="status"><span class="dot" id="dot"></span>Salvando automaticamente...</p>
   </header>
@@ -159,6 +181,8 @@
 
     <div class="cartao">
       <div class="cartao-titulo">📊 Resumo</div>
+      <p id="resumoTexto" class="resumo-texto">Dia 1 de viagem</p>
+      <p id="resumoLugar" class="cartao-dica"></p>
       <div class="contador">
         <div><span>Fotos</span><b id="contFotos">0</b></div>
         <div><span>Pontos de GPS</span><b id="contGps">0</b></div>
@@ -209,7 +233,13 @@
 </div>
 
 <video id="vid" playsinline muted></video>
-<div id="toastCaptura" class="toast-captura"><img id="toastImg" alt=""><span id="toastTexto"></span></div>
+<div id="toastCaptura" class="toast-captura">
+  <img id="toastImg" alt="">
+  <div class="toast-texto-coluna">
+    <span id="toastTexto"></span>
+    <button id="toastDesfazer" class="pequeno oculto">Desfazer</button>
+  </div>
+</div>
 
 <script>
 const SB_URL = 'https://xzbnvridssaadbnhgbxy.supabase.co';
@@ -231,6 +261,13 @@ let albumAtivo = false;
 let timelapseAtivo = false;
 let timelapseTimer = null;
 let economiaAtiva = false;
+let distanciaTotalM = parseFloat(localStorage.getItem('album_distancia_m') || '0');
+let ultimaCoordPropria = null;
+const inicioViagemIso = localStorage.getItem('album_inicio') || (() => {
+  const agora = new Date().toISOString();
+  localStorage.setItem('album_inicio', agora);
+  return agora;
+})();
 
 // Fila local em memória: cada item é { tentar: () => Promise<Response> }
 // Esvazia sozinha quando a rede volta. Um item só sai da fila quando o envio
@@ -241,7 +278,61 @@ let enviandoFila = false;
 function atualizarContadores(){
   document.getElementById('contFotos').textContent = contFotos;
   document.getElementById('contGps').textContent = contGps;
-  document.getElementById('contFila').textContent = fila.length;
+  const el = document.getElementById('contFila');
+  el.textContent = fila.length;
+  el.parentElement.title = fila.length ? fila.length + ' itens esperando conexão pra enviar' : '';
+}
+
+// distância entre dois pontos em metros (fórmula de Haversine)
+function distanciaMetros(a, b){
+  const R = 6371000;
+  const toRad = g => g * Math.PI / 180;
+  const dLat = toRad(b[0] - a[0]);
+  const dLng = toRad(b[1] - a[1]);
+  const x = Math.sin(dLat/2)**2 + Math.cos(toRad(a[0])) * Math.cos(toRad(b[0])) * Math.sin(dLng/2)**2;
+  return R * 2 * Math.atan2(Math.sqrt(x), Math.sqrt(1-x));
+}
+
+function atualizarResumo(){
+  const dias = Math.max(1, Math.ceil((Date.now() - new Date(inicioViagemIso).getTime()) / 86400000));
+  const km = (distanciaTotalM / 1000).toFixed(1);
+  const el = document.getElementById('resumoTexto');
+  if(el){
+    el.innerHTML = 'Dia <b>' + dias + '</b> de viagem' +
+      (distanciaTotalM > 0 ? ' · <b>' + km + ' km</b> percorridos por você' : '');
+  }
+}
+setInterval(atualizarResumo, 60000);
+
+// ---------- Nome do lugar (reverse geocoding, OpenStreetMap Nominatim) ----------
+// só consulta de vez em quando (a cada ponto de GPS novo, no máx a cada ~90s)
+// e guarda em cache por coordenada arredondada, pra não estourar o limite
+// de uso gratuito do serviço.
+const cacheLugar = {};
+let ultimaConsultaLugar = 0;
+async function atualizarLugarAtual(lat, lng){
+  const agora = Date.now();
+  if(agora - ultimaConsultaLugar < 90000) return;
+  ultimaConsultaLugar = agora;
+
+  const chave = lat.toFixed(2) + ',' + lng.toFixed(2);
+  if(cacheLugar[chave]){
+    document.getElementById('resumoLugar').textContent = '📍 Perto de ' + cacheLugar[chave];
+    return;
+  }
+  try{
+    const resp = await fetch(
+      'https://nominatim.openstreetmap.org/reverse?format=json&zoom=14&lat=' + lat + '&lon=' + lng,
+      { headers: { Accept: 'application/json' } }
+    );
+    if(!resp.ok) return;
+    const dados = await resp.json();
+    const end = dados.address || {};
+    const lugar = end.suburb || end.neighbourhood || end.town || end.village || end.city_district || end.city || '';
+    if(!lugar) return;
+    cacheLugar[chave] = lugar;
+    document.getElementById('resumoLugar').textContent = '📍 Perto de ' + lugar;
+  }catch(e){ /* sem internet ou serviço fora do ar — só não mostra o lugar */ }
 }
 
 function marcarStatus(pendente){
@@ -344,6 +435,15 @@ function iniciarGPS(){
       if(agora - ultimoEnvioGps < intervaloGpsMs) return;
       ultimoEnvioGps = agora;
 
+      const coordAtual = [pos.coords.latitude, pos.coords.longitude];
+      if(ultimaCoordPropria){
+        distanciaTotalM += distanciaMetros(ultimaCoordPropria, coordAtual);
+        localStorage.setItem('album_distancia_m', distanciaTotalM.toFixed(1));
+        atualizarResumo();
+      }
+      ultimaCoordPropria = coordAtual;
+      atualizarLugarAtual(coordAtual[0], coordAtual[1]);
+
       const payload = {
         nome: nomeAtual,
         lat: pos.coords.latitude,
@@ -409,16 +509,38 @@ document.addEventListener('visibilitychange', () => {
 // miniatura + aviso de envio, pra quem está com o celular sempre saber
 // o que foi capturado e mandado — some sozinha, não fica salva na tela.
 let timeoutToast = null;
+let ultimoRastreioId = null;
 function mostrarToastCaptura(blob, facing){
   const toast = document.getElementById('toastCaptura');
   const img = document.getElementById('toastImg');
   const texto = document.getElementById('toastTexto');
+  const btnDesfazer = document.getElementById('toastDesfazer');
   img.src = URL.createObjectURL(blob);
   texto.textContent = (facing === 'user' ? 'Selfie' : 'Foto') + ' enviada pro painel da viagem ✓';
+  btnDesfazer.classList.remove('oculto');
   toast.classList.add('mostrar');
   clearTimeout(timeoutToast);
-  timeoutToast = setTimeout(() => toast.classList.remove('mostrar'), 4000);
+  timeoutToast = setTimeout(() => {
+    toast.classList.remove('mostrar');
+    btnDesfazer.classList.add('oculto');
+  }, 6000);
 }
+
+document.getElementById('toastDesfazer').onclick = async () => {
+  const id = ultimoRastreioId;
+  const toast = document.getElementById('toastCaptura');
+  const btnDesfazer = document.getElementById('toastDesfazer');
+  clearTimeout(timeoutToast);
+  toast.classList.remove('mostrar');
+  btnDesfazer.classList.add('oculto');
+  if(!id) return;
+  ultimoRastreioId = null;
+  contFotos = Math.max(0, contFotos - 1);
+  atualizarContadores();
+  try{
+    await fetch(SB_URL + '/rest/v1/rastreio?id=eq.' + id, { method: 'DELETE', headers: H });
+  }catch(e){ /* se falhar, a foto fica no painel mesmo assim */ }
+};
 
 // ---------- Fotos ----------
 async function tirarFoto(facing){
@@ -457,17 +579,24 @@ async function tirarFoto(facing){
 
     navigator.geolocation.getCurrentPosition(
       p => {
-        enviarComFila(() => fetch(SB_URL + '/rest/v1/rastreio', {
-          method: 'POST',
-          headers: {...H, 'Content-Type': 'application/json', Prefer: 'return=minimal'},
-          body: JSON.stringify({
-            nome: nomeAtual,
-            lat: p.coords.latitude,
-            lng: p.coords.longitude,
-            foto_url: url,
-            criado_em: capturadoEm
-          })
-        }));
+        enviarComFila(async () => {
+          const resp = await fetch(SB_URL + '/rest/v1/rastreio', {
+            method: 'POST',
+            headers: {...H, 'Content-Type': 'application/json', Prefer: 'return=representation'},
+            body: JSON.stringify({
+              nome: nomeAtual,
+              lat: p.coords.latitude,
+              lng: p.coords.longitude,
+              foto_url: url,
+              criado_em: capturadoEm
+            })
+          });
+          if(resp.ok){
+            const linhas = await resp.clone().json().catch(() => []);
+            if(linhas[0]) ultimoRastreioId = linhas[0].id;
+          }
+          return resp;
+        });
       },
       err => mostrarErro(mensagemErroGeo(err)),
       { enableHighAccuracy: true, timeout: 15000 }
@@ -541,6 +670,16 @@ function formatarHoraFeed(iso){
   catch(e){ return ''; }
 }
 
+function formatarDiaFeed(iso){
+  const d = new Date(iso);
+  const hoje = new Date();
+  const ontem = new Date(Date.now() - 86400000);
+  const mesmoDia = (a, b) => a.toDateString() === b.toDateString();
+  if(mesmoDia(d, hoje)) return 'Hoje';
+  if(mesmoDia(d, ontem)) return 'Ontem';
+  return d.toLocaleDateString('pt-BR', { day: '2-digit', month: 'long' });
+}
+
 async function atualizarFeed(){
   try{
     const resp = await fetch(
@@ -555,8 +694,17 @@ async function atualizarFeed(){
 
     const lista = document.getElementById('feedLista');
     lista.innerHTML = '';
+    let diaAnterior = null;
     for(const l of linhas){
       const nome = (l.nome && l.nome.trim()) || 'Alguém';
+      const dia = formatarDiaFeed(l.criado_em);
+      if(dia !== diaAnterior){
+        const cabecalho = document.createElement('div');
+        cabecalho.className = 'feed-dia';
+        cabecalho.textContent = dia;
+        lista.appendChild(cabecalho);
+        diaAnterior = dia;
+      }
       const item = document.createElement('div');
       item.className = 'feed-item';
       item.innerHTML = l.foto_url
@@ -568,16 +716,45 @@ async function atualizarFeed(){
 }
 
 // ---------- Fluxo inicial ----------
+if('serviceWorker' in navigator){
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+
 window.addEventListener('load', () => {
   detectarWebviewEmbutido();
   if(nomeAtual){
     document.getElementById('nomeInput').value = nomeAtual;
   }
+  const qr = document.getElementById('qrConvite');
+  if(qr) qr.src = 'https://api.qrserver.com/v1/create-qr-code/?size=140x140&data=' + encodeURIComponent(location.href);
   setTimeout(() => {
     document.getElementById('tela0').classList.add('oculto');
     document.getElementById('tela1').classList.remove('oculto');
   }, 400);
 });
+
+document.getElementById('btnCompartilhar').onclick = async () => {
+  const dados = { title: 'Álbum de Viagem', text: 'Entra no álbum da viagem!', url: location.href };
+  if(navigator.share){
+    try{ await navigator.share(dados); }catch(e){ /* a pessoa cancelou o compartilhamento */ }
+  } else {
+    try{
+      await navigator.clipboard.writeText(location.href);
+      const btn = document.getElementById('btnCompartilhar');
+      const original = btn.textContent;
+      btn.textContent = 'Link copiado ✓';
+      setTimeout(() => { btn.textContent = original; }, 2000);
+    }catch(e){ /* navegador sem suporte a clipboard nem a share — a pessoa copia da barra de endereço */ }
+  }
+};
+
+document.getElementById('btnTrocarNome').onclick = () => {
+  const novo = window.prompt('Trocar o nome que aparece pros amigos:', nomeAtual);
+  if(novo && novo.trim()){
+    nomeAtual = novo.trim();
+    localStorage.setItem('album_nome', nomeAtual);
+  }
+};
 
 document.getElementById('start').onclick = async () => {
   const campoNome = document.getElementById('nomeInput');
@@ -603,6 +780,7 @@ document.getElementById('start').onclick = async () => {
     }
   }
 
+  atualizarResumo();
   iniciarGPS();
   iniciarBatimento();
   pedirWakeLock();

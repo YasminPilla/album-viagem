@@ -50,19 +50,43 @@
 
   .vazio{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;
          flex-direction:column;gap:10px;text-align:center;padding:24px;color:#9a9aa2}
+
+  .btn-vertudo{position:fixed;right:12px;top:64px;z-index:1000;background:#17171dee;
+         border:1px solid #27272f;color:#eee;border-radius:10px;padding:8px 12px;
+         font-size:.78rem;cursor:pointer}
+
+  .popup-acoes{display:flex;gap:8px;margin-top:8px}
+  .popup-btn{background:#23232b;border:1px solid #2f2f38;color:#eee;border-radius:8px;
+         padding:5px 9px;font-size:.78rem;cursor:pointer;display:flex;align-items:center;gap:4px}
+  .popup-btn.favoritada{background:#3a2a0d;border-color:#92460d;color:#fbbf86}
+
+  .lightbox{position:fixed;inset:0;z-index:2000;background:#000000e6;display:none;
+         align-items:center;justify-content:center;padding:24px}
+  .lightbox.aberta{display:flex}
+  .lightbox img{max-width:100%;max-height:100%;border-radius:8px}
+  .lightbox-fechar{position:fixed;top:16px;right:16px;background:#17171dee;color:#eee;
+         border:1px solid #27272f;border-radius:50%;width:36px;height:36px;font-size:1.1rem;
+         cursor:pointer}
 </style>
 </head>
 <body>
 
 <header>
   <h1>Trilha da viagem</h1>
-  <div class="info"><span class="dot" id="dot"></span><span id="infoTexto">atualizando...</span><span id="seloAoVivo"></span></div>
+  <div class="info"><span class="dot" id="dot"></span><span id="infoTexto">atualizando...</span><span id="seloAoVivo"></span><span id="distanciaTotal"></span></div>
 </header>
+
+<button class="btn-vertudo" id="btnVerTudo">🔍 Ver todo mundo</button>
 
 <div id="mapa"></div>
 <div id="legenda" class="legenda" style="display:none"></div>
 <div id="vazio" class="vazio" style="display:none">
   <p>Nenhum ponto registrado ainda.<br>Assim que alguém do grupo começar a salvar, a trilha aparece aqui.</p>
+</div>
+
+<div class="lightbox" id="lightbox">
+  <button class="lightbox-fechar" id="lightboxFechar">✕</button>
+  <img id="lightboxImg" alt="">
 </div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
@@ -105,6 +129,16 @@ let marcadoresCamadaPorPessoa = {}; // nome -> L.LayerGroup (pra ligar/desligar 
 let pessoasOcultas = new Set(); // nomes escondidos pelo clique na legenda
 let primeiraCarga = true;
 let ultimoIdVisto = null;
+
+// distância entre dois pontos em metros (fórmula de Haversine)
+function distanciaMetros(a, b){
+  const R = 6371000;
+  const toRad = g => g * Math.PI / 180;
+  const dLat = toRad(b[0] - a[0]);
+  const dLng = toRad(b[1] - a[1]);
+  const x = Math.sin(dLat/2)**2 + Math.cos(toRad(a[0])) * Math.cos(toRad(b[0])) * Math.sin(dLng/2)**2;
+  return R * 2 * Math.atan2(Math.sqrt(x), Math.sqrt(1-x));
+}
 
 function formatarHora(iso){
   try{
@@ -157,12 +191,25 @@ async function atualizarBatimento(){
   }catch(e){ /* não derruba o resto do painel por causa do selo */ }
 }
 
+let colunasNovasDisponiveis = true; // curtidas/favorita — se a migração ainda não rodou, cai pro select básico
+
 async function carregarPontos(){
   try{
-    const resp = await fetch(
-      SB_URL + '/rest/v1/rastreio?select=id,nome,lat,lng,foto_url,criado_em&order=criado_em.asc',
+    const campos = colunasNovasDisponiveis
+      ? 'id,nome,lat,lng,foto_url,criado_em,curtidas,favorita'
+      : 'id,nome,lat,lng,foto_url,criado_em';
+    let resp = await fetch(
+      SB_URL + '/rest/v1/rastreio?select=' + campos + '&order=criado_em.asc',
       { headers: H }
     );
+    if(!resp.ok && colunasNovasDisponiveis){
+      // colunas ainda não existem no banco — tenta de novo sem elas
+      colunasNovasDisponiveis = false;
+      resp = await fetch(
+        SB_URL + '/rest/v1/rastreio?select=id,nome,lat,lng,foto_url,criado_em&order=criado_em.asc',
+        { headers: H }
+      );
+    }
     if(!resp.ok) throw new Error('falha ao buscar pontos');
     const pontos = await resp.json();
     marcarStatus(true);
@@ -253,6 +300,7 @@ function desenharPontos(pontos){
   desenharLegenda(grupos);
 
   const todasCoords = [];
+  let distanciaTotalM = 0;
 
   for(const nome of Object.keys(grupos)){
     const cor = corDoNome(nome);
@@ -262,6 +310,9 @@ function desenharPontos(pontos){
     for(const p of grupos[nome]){
       coords.push([p.lat, p.lng]);
       todasCoords.push([p.lat, p.lng]);
+      if(coords.length > 1){
+        distanciaTotalM += distanciaMetros(coords[coords.length - 2], coords[coords.length - 1]);
+      }
 
       const marcador = L.circleMarker([p.lat, p.lng], {
         radius: p.foto_url ? 7 : 4,
@@ -274,9 +325,14 @@ function desenharPontos(pontos){
       let conteudo = '<div class="popup-nome">' + nome + '</div>' +
                       '<div class="popup-hora">' + formatarHora(p.criado_em) + '</div>';
       if(p.foto_url){
-        conteudo = '<img class="popup-foto" src="' + p.foto_url + '" loading="lazy">' + conteudo;
+        conteudo = '<img class="popup-foto" src="' + p.foto_url + '" data-foto="' + p.foto_url + '" loading="lazy">' + conteudo +
+          '<div class="popup-acoes">' +
+            '<button class="popup-btn' + (p.curtidas ? '' : '') + '" data-curtir="' + p.id + '" data-curtidas="' + (p.curtidas || 0) + '">❤️ ' + (p.curtidas || 0) + '</button>' +
+            '<button class="popup-btn' + (p.favorita ? ' favoritada' : '') + '" data-favoritar="' + p.id + '" data-favorita="' + (p.favorita ? '1' : '0') + '">⭐ ' + (p.favorita ? 'Favorita' : 'Favoritar') + '</button>' +
+          '</div>';
       }
       marcador.bindPopup(conteudo);
+      marcador.on('popupopen', (e) => ligarAcoesPopup(e.popup));
       marcador.addTo(camadaPessoa);
     }
 
@@ -290,12 +346,70 @@ function desenharPontos(pontos){
     }
   }
 
+  ultimosBounds = todasCoords.length ? L.latLngBounds(todasCoords) : null;
+  document.getElementById('distanciaTotal').textContent =
+    distanciaTotalM > 0 ? ' · ' + (distanciaTotalM/1000).toFixed(1) + ' km' : '';
+
   if(primeiraCarga && todasCoords.length){
-    const bounds = L.latLngBounds(todasCoords);
-    mapa.fitBounds(bounds, { padding: [40, 40], maxZoom: 16 });
+    mapa.fitBounds(ultimosBounds, { padding: [40, 40], maxZoom: 16 });
     primeiraCarga = false;
   }
 }
+
+// ---------- Foto em tela cheia (lightbox) ----------
+function abrirLightbox(url){
+  document.getElementById('lightboxImg').src = url;
+  document.getElementById('lightbox').classList.add('aberta');
+}
+document.getElementById('lightboxFechar').onclick = () =>
+  document.getElementById('lightbox').classList.remove('aberta');
+document.getElementById('lightbox').onclick = (e) => {
+  if(e.target.id === 'lightbox') e.currentTarget.classList.remove('aberta');
+};
+
+// ---------- Curtir / favoritar foto (exige a coluna/policy novas no Supabase) ----------
+function ligarAcoesPopup(popup){
+  const el = popup.getElement();
+  if(!el) return;
+  const img = el.querySelector('.popup-foto');
+  if(img) img.onclick = () => abrirLightbox(img.dataset.foto);
+
+  const btnCurtir = el.querySelector('[data-curtir]');
+  if(btnCurtir) btnCurtir.onclick = async () => {
+    const id = btnCurtir.dataset.curtir;
+    const novo = parseInt(btnCurtir.dataset.curtidas, 10) + 1;
+    btnCurtir.textContent = '❤️ ' + novo;
+    btnCurtir.dataset.curtidas = novo;
+    try{
+      await fetch(SB_URL + '/rest/v1/rastreio?id=eq.' + id, {
+        method: 'PATCH',
+        headers: {...H, 'Content-Type': 'application/json', Prefer: 'return=minimal'},
+        body: JSON.stringify({ curtidas: novo })
+      });
+    }catch(e){ /* tenta de novo na próxima atualização do mapa */ }
+  };
+
+  const btnFav = el.querySelector('[data-favoritar]');
+  if(btnFav) btnFav.onclick = async () => {
+    const id = btnFav.dataset.favoritar;
+    const ligar = btnFav.dataset.favorita !== '1';
+    btnFav.textContent = '⭐ ' + (ligar ? 'Favorita' : 'Favoritar');
+    btnFav.classList.toggle('favoritada', ligar);
+    btnFav.dataset.favorita = ligar ? '1' : '0';
+    try{
+      await fetch(SB_URL + '/rest/v1/rastreio?id=eq.' + id, {
+        method: 'PATCH',
+        headers: {...H, 'Content-Type': 'application/json', Prefer: 'return=minimal'},
+        body: JSON.stringify({ favorita: ligar })
+      });
+    }catch(e){ /* tenta de novo na próxima atualização do mapa */ }
+  };
+}
+
+let ultimosBounds = null;
+document.getElementById('btnVerTudo').onclick = () => {
+  if(ultimosBounds) mapa.fitBounds(ultimosBounds, { padding: [40, 40] });
+};
 
 mapa.setView([-23.5, -46.6], 13); // ponto de partida neutro até o primeiro carregamento
 carregarPontos();
