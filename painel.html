@@ -67,6 +67,41 @@
   .lightbox-fechar{position:fixed;top:16px;right:16px;background:#17171dee;color:#eee;
          border:1px solid #27272f;border-radius:50%;width:36px;height:36px;font-size:1.1rem;
          cursor:pointer}
+
+  .barra-acoes{position:fixed;right:12px;top:64px;z-index:1000;display:flex;flex-direction:column;gap:8px;
+         align-items:flex-end}
+  .barra-acoes button{background:#17171dee;border:1px solid #27272f;color:#eee;border-radius:10px;
+         padding:8px 12px;font-size:.78rem;cursor:pointer;white-space:nowrap}
+
+  select#filtroDia{background:#17171dee;border:1px solid #27272f;color:#eee;border-radius:10px;
+         padding:8px 10px;font-size:.78rem}
+
+  .dot-vivo{width:7px;height:7px;border-radius:50%;display:inline-block;margin-right:5px;flex-shrink:0}
+
+  .dist-amigos{font-size:.72rem;color:#767680;margin-top:4px;padding-top:6px;border-top:1px solid #27272f}
+
+  #abaFotos{position:fixed;inset:0;top:0;z-index:900;background:#0f0f12;display:none;
+         overflow-y:auto;padding:76px 12px 24px}
+  #abaFotos.aberta{display:block}
+  .fotos-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px;max-width:1100px;margin:0 auto}
+  .foto-card{background:#17171d;border:1px solid #27272f;border-radius:12px;overflow:hidden}
+  .foto-card img{width:100%;aspect-ratio:1;object-fit:cover;display:block;cursor:pointer}
+  .foto-card .foto-info{padding:8px 10px;font-size:.72rem;color:#9a9aa2}
+  .foto-card .foto-info b{color:#eee}
+
+  .popup-comentarios{margin-top:8px;max-height:110px;overflow-y:auto;display:flex;flex-direction:column;gap:4px}
+  .popup-comentario{font-size:.76rem;color:#c7c7cf}
+  .popup-comentario b{color:#eee}
+  .popup-comentario-form{display:flex;gap:6px;margin-top:6px}
+  .popup-comentario-form input{flex:1;background:#0f0f12;border:1px solid #2f2f38;color:#eee;
+         border-radius:8px;padding:6px 8px;font-size:.78rem}
+  .popup-comentario-form button{background:#5b5bf5;color:#fff;border:0;border-radius:8px;
+         padding:6px 10px;font-size:.78rem;cursor:pointer}
+
+  @media print{
+    header, .barra-acoes, .legenda, #abaFotos{display:none !important}
+    #mapa{position:fixed}
+  }
 </style>
 </head>
 <body>
@@ -76,12 +111,24 @@
   <div class="info"><span class="dot" id="dot"></span><span id="infoTexto">atualizando...</span><span id="seloAoVivo"></span><span id="distanciaTotal"></span></div>
 </header>
 
-<button class="btn-vertudo" id="btnVerTudo">🔍 Ver todo mundo</button>
+<div class="barra-acoes">
+  <select id="filtroDia"><option value="">Todos os dias</option></select>
+  <button id="btnVerTudo">🔍 Ver todo mundo</button>
+  <button id="btnAbrirFotos">🖼️ Ver fotos</button>
+  <button id="btnTelaCheia">⛶ Tela cheia</button>
+  <button id="btnExportar">🖨️ Exportar mapa</button>
+  <button id="btnZip">⬇️ Baixar fotos (zip)</button>
+  <button id="btnColagem">🧩 Colagem das favoritas</button>
+</div>
 
 <div id="mapa"></div>
 <div id="legenda" class="legenda" style="display:none"></div>
 <div id="vazio" class="vazio" style="display:none">
   <p>Nenhum ponto registrado ainda.<br>Assim que alguém do grupo começar a salvar, a trilha aparece aqui.</p>
+</div>
+
+<div id="abaFotos">
+  <div class="fotos-grid" id="fotosGrid"></div>
 </div>
 
 <div class="lightbox" id="lightbox">
@@ -91,6 +138,7 @@
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
         integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script src="https://unpkg.com/jszip@3.10.1/dist/jszip.min.js"></script>
 
 <script>
 const SB_URL = 'https://xzbnvridssaadbnhgbxy.supabase.co';
@@ -129,6 +177,7 @@ let marcadoresCamadaPorPessoa = {}; // nome -> L.LayerGroup (pra ligar/desligar 
 let pessoasOcultas = new Set(); // nomes escondidos pelo clique na legenda
 let primeiraCarga = true;
 let ultimoIdVisto = null;
+let todosPontosCache = [];
 
 // distância entre dois pontos em metros (fórmula de Haversine)
 function distanciaMetros(a, b){
@@ -213,16 +262,38 @@ async function carregarPontos(){
     if(!resp.ok) throw new Error('falha ao buscar pontos');
     const pontos = await resp.json();
     marcarStatus(true);
+    todosPontosCache = pontos;
+    popularFiltroDia(pontos);
 
     const ultimoAgora = pontos.length ? pontos[pontos.length - 1].id : null;
     if(ultimoAgora === ultimoIdVisto && !primeiraCarga) return;
     ultimoIdVisto = ultimoAgora;
 
-    desenharPontos(pontos);
+    desenharPontos(pontosFiltrados());
   }catch(e){
     marcarStatus(false);
   }
 }
+
+// ---------- Filtro por dia ----------
+function popularFiltroDia(pontos){
+  const select = document.getElementById('filtroDia');
+  const atual = select.value;
+  const dias = [...new Set(pontos.map(p => new Date(p.criado_em).toDateString()))]
+    .sort((a, b) => new Date(a) - new Date(b));
+  select.innerHTML = '<option value="">Todos os dias</option>' +
+    dias.map(d => '<option value="' + d + '">' +
+      new Date(d).toLocaleDateString('pt-BR', { day: '2-digit', month: 'long' }) + '</option>').join('');
+  if(dias.includes(atual)) select.value = atual;
+}
+
+function pontosFiltrados(){
+  const dia = document.getElementById('filtroDia').value;
+  if(!dia) return todosPontosCache;
+  return todosPontosCache.filter(p => new Date(p.criado_em).toDateString() === dia);
+}
+
+document.getElementById('filtroDia').onchange = () => desenharPontos(pontosFiltrados(), true);
 
 function agruparPorPessoa(pontos){
   const grupos = {};
@@ -245,11 +316,13 @@ function desenharLegenda(grupos){
   for(const nome of nomes){
     const pontosDoNome = grupos[nome];
     const ultimo = pontosDoNome[pontosDoNome.length - 1];
+    const diffMin = (Date.now() - new Date(ultimo.criado_em).getTime()) / 60000;
+    const corVivo = diffMin < 5 ? '#4ade80' : '#767680';
     const item = document.createElement('div');
     item.className = 'legenda-item' + (pessoasOcultas.has(nome) ? ' apagado' : '');
     item.innerHTML =
       '<span class="legenda-cor" style="background:' + corDoNome(nome) + '"></span>' +
-      '<span><span class="legenda-nome">' + nome + '</span>' +
+      '<span><span class="dot-vivo" style="background:' + corVivo + '"></span><span class="legenda-nome">' + nome + '</span>' +
       '<span class="legenda-hora">' + formatarRelativo(ultimo.criado_em) + '</span></span>';
     item.onclick = () => {
       if(pessoasOcultas.has(nome)) pessoasOcultas.delete(nome);
@@ -258,6 +331,22 @@ function desenharLegenda(grupos){
       aplicarVisibilidade();
     };
     legenda.appendChild(item);
+  }
+
+  if(nomes.length > 1){
+    const bloco = document.createElement('div');
+    bloco.className = 'dist-amigos';
+    const linhas = [];
+    for(let i = 0; i < nomes.length; i++){
+      for(let j = i + 1; j < nomes.length; j++){
+        const a = grupos[nomes[i]][grupos[nomes[i]].length - 1];
+        const b = grupos[nomes[j]][grupos[nomes[j]].length - 1];
+        const km = distanciaMetros([a.lat, a.lng], [b.lat, b.lng]) / 1000;
+        linhas.push(nomes[i] + ' ↔ ' + nomes[j] + ': ' + km.toFixed(1) + ' km');
+      }
+    }
+    bloco.innerHTML = linhas.join('<br>');
+    legenda.appendChild(bloco);
   }
 }
 
@@ -276,7 +365,7 @@ function aplicarVisibilidade(){
   }
 }
 
-function desenharPontos(pontos){
+function desenharPontos(pontos, forcarFit){
   const vazio = document.getElementById('vazio');
 
   // limpa tudo e redesenha — volume esperado (algumas centenas de pontos
@@ -329,6 +418,12 @@ function desenharPontos(pontos){
           '<div class="popup-acoes">' +
             '<button class="popup-btn' + (p.curtidas ? '' : '') + '" data-curtir="' + p.id + '" data-curtidas="' + (p.curtidas || 0) + '">❤️ ' + (p.curtidas || 0) + '</button>' +
             '<button class="popup-btn' + (p.favorita ? ' favoritada' : '') + '" data-favoritar="' + p.id + '" data-favorita="' + (p.favorita ? '1' : '0') + '">⭐ ' + (p.favorita ? 'Favorita' : 'Favoritar') + '</button>' +
+            '<button class="popup-btn" data-whatsapp="' + p.foto_url + '">📤 Zap</button>' +
+          '</div>' +
+          '<div class="popup-comentarios" data-comentarios-de="' + p.id + '"><span style="font-size:.72rem;color:#767680">Carregando comentários...</span></div>' +
+          '<div class="popup-comentario-form" data-comentario-form="' + p.id + '">' +
+            '<input type="text" placeholder="Comentar..." maxlength="140">' +
+            '<button>Enviar</button>' +
           '</div>';
       }
       marcador.bindPopup(conteudo);
@@ -350,7 +445,7 @@ function desenharPontos(pontos){
   document.getElementById('distanciaTotal').textContent =
     distanciaTotalM > 0 ? ' · ' + (distanciaTotalM/1000).toFixed(1) + ' km' : '';
 
-  if(primeiraCarga && todasCoords.length){
+  if((primeiraCarga || forcarFit) && todasCoords.length){
     mapa.fitBounds(ultimosBounds, { padding: [40, 40], maxZoom: 16 });
     primeiraCarga = false;
   }
@@ -404,11 +499,160 @@ function ligarAcoesPopup(popup){
       });
     }catch(e){ /* tenta de novo na próxima atualização do mapa */ }
   };
+
+  const btnZap = el.querySelector('[data-whatsapp]');
+  if(btnZap) btnZap.onclick = async () => {
+    const url = btnZap.dataset.whatsapp;
+    try{
+      if(navigator.share && navigator.canShare){
+        const blob = await fetch(url).then(r => r.blob());
+        const arquivo = new File([blob], 'foto.jpg', { type: blob.type || 'image/jpeg' });
+        if(navigator.canShare({ files: [arquivo] })){
+          await navigator.share({ files: [arquivo], text: 'Foto da viagem!' });
+          return;
+        }
+      }
+    }catch(e){ /* cai pro link abaixo se o compartilhamento de arquivo falhar */ }
+    window.open('https://wa.me/?text=' + encodeURIComponent('Foto da viagem: ' + url), '_blank');
+  };
+
+  const caixaComentarios = el.querySelector('[data-comentarios-de]');
+  const form = el.querySelector('[data-comentario-form]');
+  if(caixaComentarios){
+    const id = caixaComentarios.dataset.comentariosDe;
+    carregarComentarios(id, caixaComentarios);
+    if(form){
+      form.querySelector('button').onclick = async () => {
+        const input = form.querySelector('input');
+        const texto = input.value.trim();
+        if(!texto) return;
+        input.value = '';
+        try{
+          await fetch(SB_URL + '/rest/v1/comentarios', {
+            method: 'POST',
+            headers: {...H, 'Content-Type': 'application/json', Prefer: 'return=minimal'},
+            body: JSON.stringify({ rastreio_id: id, nome: 'Alguém do grupo', texto })
+          });
+        }catch(e){ /* tenta de novo visualmente recarregando */ }
+        carregarComentarios(id, caixaComentarios);
+      };
+    }
+  }
+}
+
+async function carregarComentarios(rastreioId, container){
+  try{
+    const resp = await fetch(
+      SB_URL + '/rest/v1/comentarios?rastreio_id=eq.' + rastreioId + '&select=nome,texto&order=criado_em.asc',
+      { headers: H }
+    );
+    if(!resp.ok){ container.innerHTML = ''; return; }
+    const comentarios = await resp.json();
+    container.innerHTML = comentarios.length
+      ? comentarios.map(c => '<div class="popup-comentario"><b>' + (c.nome || 'Alguém') + ':</b> ' + c.texto + '</div>').join('')
+      : '<span style="font-size:.72rem;color:#767680">Sem comentários ainda.</span>';
+  }catch(e){ container.innerHTML = ''; }
 }
 
 let ultimosBounds = null;
 document.getElementById('btnVerTudo').onclick = () => {
   if(ultimosBounds) mapa.fitBounds(ultimosBounds, { padding: [40, 40] });
+};
+
+// ---------- Tela cheia ----------
+document.getElementById('btnTelaCheia').onclick = () => {
+  if(!document.fullscreenElement) document.documentElement.requestFullscreen?.();
+  else document.exitFullscreen?.();
+};
+
+// ---------- Exportar/imprimir o mapa ----------
+// não existe forma simples e confiável de "fotografar" ladrilhos de mapa de
+// outro domínio num canvas (ficam marcados como teor de outra origem); o
+// caminho que funciona de verdade em qualquer navegador é o de impressão.
+document.getElementById('btnExportar').onclick = () => window.print();
+
+// ---------- Aba de fotos (grade, separada do mapa) ----------
+function abrirAbaFotos(){
+  const grid = document.getElementById('fotosGrid');
+  const comFoto = todosPontosCache.filter(p => p.foto_url).sort((a, b) => new Date(b.criado_em) - new Date(a.criado_em));
+  grid.innerHTML = comFoto.length
+    ? comFoto.map(p => {
+        const nome = (p.nome && p.nome.trim()) || 'Sem nome';
+        return '<div class="foto-card"><img src="' + p.foto_url + '" loading="lazy" data-foto="' + p.foto_url + '">' +
+          '<div class="foto-info"><b>' + nome + '</b><br>' + formatarHora(p.criado_em) + '</div></div>';
+      }).join('')
+    : '<p style="color:#9a9aa2">Nenhuma foto ainda.</p>';
+  grid.querySelectorAll('img').forEach(img => img.onclick = () => abrirLightbox(img.dataset.foto));
+  document.getElementById('abaFotos').classList.add('aberta');
+}
+document.getElementById('btnAbrirFotos').onclick = abrirAbaFotos;
+document.getElementById('abaFotos').addEventListener('click', (e) => {
+  if(e.target.id === 'abaFotos') e.currentTarget.classList.remove('aberta');
+});
+
+// ---------- Baixar todas as fotos em zip ----------
+document.getElementById('btnZip').onclick = async () => {
+  const btn = document.getElementById('btnZip');
+  const comFoto = todosPontosCache.filter(p => p.foto_url);
+  if(!comFoto.length){ alert('Ainda não tem foto nenhuma pra baixar.'); return; }
+  const original = btn.textContent;
+  btn.textContent = 'Baixando 0/' + comFoto.length + '...';
+  const zip = new JSZip();
+  let feitas = 0;
+  for(const p of comFoto){
+    try{
+      const blob = await fetch(p.foto_url).then(r => r.blob());
+      const nomeArquivo = (p.nome || 'sem-nome') + '_' + new Date(p.criado_em).getTime() + '.jpg';
+      zip.file(nomeArquivo, blob);
+    }catch(e){ /* pula essa e segue as outras */ }
+    feitas++;
+    btn.textContent = 'Baixando ' + feitas + '/' + comFoto.length + '...';
+  }
+  const conteudo = await zip.generateAsync({ type: 'blob' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(conteudo);
+  a.download = 'fotos-da-viagem.zip';
+  a.click();
+  btn.textContent = original;
+};
+
+// ---------- Colagem automática das favoritas ----------
+document.getElementById('btnColagem').onclick = async () => {
+  const favoritas = todosPontosCache.filter(p => p.foto_url && p.favorita);
+  if(!favoritas.length){ alert('Marque algumas fotos como favoritas (⭐) primeiro, clicando nelas no mapa.'); return; }
+
+  const COLS = Math.min(3, favoritas.length);
+  const LADO = 400;
+  const linhas = Math.ceil(favoritas.length / COLS);
+  const canvas = document.createElement('canvas');
+  canvas.width = COLS * LADO;
+  canvas.height = linhas * LADO;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#0f0f12';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  await Promise.all(favoritas.map((p, i) => new Promise((resolve) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      const x = (i % COLS) * LADO;
+      const y = Math.floor(i / COLS) * LADO;
+      const escala = Math.max(LADO / img.width, LADO / img.height);
+      const w = img.width * escala, h = img.height * escala;
+      ctx.drawImage(img, x + (LADO - w) / 2, y + (LADO - h) / 2, w, h);
+      resolve();
+    };
+    img.onerror = resolve;
+    img.src = p.foto_url;
+  })));
+
+  canvas.toBlob((blob) => {
+    if(!blob){ alert('Não consegui gerar a colagem agora (o navegador bloqueou por segurança). Tenta de novo em alguns segundos.'); return; }
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'colagem-da-viagem.png';
+    a.click();
+  }, 'image/png');
 };
 
 mapa.setView([-23.5, -46.6], 13); // ponto de partida neutro até o primeiro carregamento

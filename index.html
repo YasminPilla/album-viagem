@@ -106,6 +106,37 @@
   .acoes-convite{display:flex;gap:10px}
   .acoes-convite button{font-size:.85rem;padding:12px}
 
+  .cores-escolha{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
+  .cor-bolha{width:30px;height:30px;border-radius:50%;cursor:pointer;border:2px solid transparent}
+  .cor-bolha.selecionada{border-color:#fff}
+
+  .appbar h1 span{cursor:pointer}
+  .badge-novo{background:var(--bad);color:#fff;font-size:.62rem;font-weight:700;
+         padding:2px 7px;border-radius:999px;margin-left:6px;vertical-align:middle}
+
+  .checklist-lista{display:flex;flex-direction:column;gap:2px;max-height:220px;overflow-y:auto}
+  .checklist-item{display:flex;align-items:center;gap:10px;padding:7px 0;border-bottom:1px solid var(--border);font-size:.86rem}
+  .checklist-item:last-child{border-bottom:0}
+  .checklist-item.feito span{text-decoration:line-through;color:var(--dim2)}
+  .checklist-item input[type=checkbox]{width:18px;height:18px;flex-shrink:0;accent-color:var(--accent)}
+  .checklist-item span{flex:1}
+  .checklist-item button{width:auto;background:none;color:var(--dim2);padding:2px 6px;font-size:.9rem}
+
+  .linha-campo input[type=text]{flex:1;text-align:left;padding:10px 12px;font-size:.88rem}
+  select{background:var(--bg);border:1px solid var(--border);color:var(--text);
+         border-radius:8px;padding:7px 8px;font-size:.82rem}
+
+  input[type=range]{width:100%;accent-color:var(--accent)}
+
+  .modal-fundo{position:fixed;inset:0;background:#000000cc;z-index:100;display:none;
+         align-items:center;justify-content:center;padding:24px}
+  .modal-fundo.aberto{display:flex}
+  .modal-caixa{background:var(--card);border:1px solid var(--border);border-radius:18px;
+         padding:22px;max-width:360px;width:100%;display:flex;flex-direction:column;gap:12px;text-align:center}
+  .modal-caixa h2{font-size:1.1rem}
+  .modal-caixa .resumo-final-linha{display:flex;justify-content:space-between;font-size:.9rem;color:var(--dim)}
+  .modal-caixa .resumo-final-linha b{color:var(--text)}
+
   #btns{display:flex;gap:10px}
   #btns button{padding:14px 10px;font-size:.88rem}
 
@@ -156,6 +187,7 @@
   <h1>🧭 Álbum de Viagem</h1>
   <p>Guarde os melhores momentos da viagem, com local e fotos de cada pessoa do grupo, tudo junto num só lugar.</p>
   <input type="text" id="nomeInput" placeholder="Seu nome (aparece pros amigos)" maxlength="30">
+  <div class="cores-escolha" id="coresEscolha"></div>
   <button id="start">Começar álbum</button>
 
   <img id="qrConvite" class="qrcode" width="140" height="140" alt="QR code pra entrar no álbum">
@@ -167,7 +199,7 @@
 <div id="tela2" class="oculto">
   <header class="appbar">
     <div class="appbar-linha">
-      <h1>🧭 Álbum ativo</h1>
+      <h1>🧭 <span id="nomeViagemTexto">Álbum ativo</span></h1>
       <button id="btnTrocarNome" class="secundario pequeno" style="width:auto">Trocar nome</button>
     </div>
     <p id="statusTexto" class="status"><span class="dot" id="dot"></span>Salvando automaticamente...</p>
@@ -183,6 +215,7 @@
       <div class="cartao-titulo">📊 Resumo</div>
       <p id="resumoTexto" class="resumo-texto">Dia 1 de viagem</p>
       <p id="resumoLugar" class="cartao-dica"></p>
+      <p id="precisaoGps" class="cartao-dica"></p>
       <div class="contador">
         <div><span>Fotos</span><b id="contFotos">0</b></div>
         <div><span>Pontos de GPS</span><b id="contGps">0</b></div>
@@ -192,10 +225,35 @@
 
     <div class="cartao">
       <div class="cartao-titulo">📷 Tirar foto agora</div>
+      <input type="text" id="legendaInput" placeholder="Legenda (opcional)" maxlength="80">
       <div id="btns">
         <button data-cam="environment">Foto paisagem</button>
         <button data-cam="user">Selfie</button>
       </div>
+    </div>
+
+    <div class="cartao">
+      <div class="cartao-titulo">⚙️ Preferências</div>
+      <div class="linha-campo">
+        <label for="qualidadeFoto">Qualidade da foto</label>
+        <input type="range" id="qualidadeFoto" min="30" max="90" step="10" style="width:120px">
+      </div>
+      <button id="toggleSoFotos" class="secundario">Desligar localização (só fotos)</button>
+    </div>
+
+    <div class="cartao">
+      <div class="cartao-titulo">🏁 Encerrar viagem</div>
+      <p class="cartao-dica">Gera um resumo com os números da sua viagem. Não apaga nada nem afeta os outros.</p>
+      <button id="btnEncerrarViagem" class="secundario">Ver resumo final</button>
+    </div>
+
+    <div class="cartao">
+      <div class="cartao-titulo">✅ Checklist da viagem</div>
+      <div class="linha-campo">
+        <input type="text" id="checklistInput" placeholder="Adicionar item...">
+        <button id="btnChecklistAdd" class="secundario pequeno" style="width:auto">+</button>
+      </div>
+      <div id="checklistLista" class="checklist-lista"></div>
     </div>
 
     <div class="cartao">
@@ -214,8 +272,15 @@
       <button id="toggleEconomia" class="secundario">Ligar modo economia de bateria</button>
     </div>
 
-    <div class="cartao">
-      <div class="cartao-titulo">📖 Diário da viagem</div>
+    <div class="cartao" id="cartaoDiario">
+      <div class="linha-galeria">
+        <div class="cartao-titulo">📖 Diário da viagem<span id="feedBadge" class="badge-novo oculto">novo</span></div>
+        <button id="btnCheguei" class="secundario pequeno" style="width:auto">📍 Cheguei!</button>
+      </div>
+      <div class="linha-campo">
+        <input type="text" id="feedBusca" placeholder="Buscar por nome...">
+        <select id="feedFiltroPessoa"><option value="">Todos</option></select>
+      </div>
       <div id="feedLista" class="feed-lista"><p class="feed-vazio">Nada registrado ainda.</p></div>
     </div>
 
@@ -229,6 +294,17 @@
       <input type="file" id="inputGaleria" accept="image/*" multiple class="oculto">
       <div class="gal" id="galPessoal"></div>
     </div>
+  </div>
+</div>
+
+<div class="modal-fundo" id="modalResumoFinal">
+  <div class="modal-caixa">
+    <h2>🏁 Resumo da viagem</h2>
+    <div class="resumo-final-linha"><span>Dias de viagem</span><b id="finalDias">-</b></div>
+    <div class="resumo-final-linha"><span>Fotos tiradas</span><b id="finalFotos">-</b></div>
+    <div class="resumo-final-linha"><span>Pontos de GPS</span><b id="finalGps">-</b></div>
+    <div class="resumo-final-linha"><span>Km percorridos</span><b id="finalKm">-</b></div>
+    <button id="btnFecharResumoFinal" class="secundario">Fechar</button>
   </div>
 </div>
 
@@ -263,6 +339,10 @@ let timelapseTimer = null;
 let economiaAtiva = false;
 let distanciaTotalM = parseFloat(localStorage.getItem('album_distancia_m') || '0');
 let ultimaCoordPropria = null;
+let apenasFotos = false;
+let gpsWatchId = null;
+const PALETA_CORES = ['#5b5bf5', '#4ade80', '#f59e0b', '#f87171', '#38bdf8', '#e879f9', '#facc15', '#fb923c'];
+let corEscolhida = localStorage.getItem('album_cor') || '';
 const inicioViagemIso = localStorage.getItem('album_inicio') || (() => {
   const agora = new Date().toISOString();
   localStorage.setItem('album_inicio', agora);
@@ -423,14 +503,21 @@ window.addEventListener('online', processarFila);
 setInterval(processarFila, 15000);
 
 // ---------- GPS ----------
+function atualizarPrecisaoGps(acc){
+  const el = document.getElementById('precisaoGps');
+  if(!el || typeof acc !== 'number') return;
+  el.textContent = acc <= 30 ? '🎯 GPS preciso (±' + Math.round(acc) + 'm)' : '〰️ GPS impreciso (±' + Math.round(acc) + 'm)';
+}
+
 function iniciarGPS(){
   if(!navigator.geolocation){
     mostrarErro('Este navegador não tem suporte a localização.');
     return;
   }
-  navigator.geolocation.watchPosition(
+  gpsWatchId = navigator.geolocation.watchPosition(
     pos => {
       limparErro();
+      atualizarPrecisaoGps(pos.coords.accuracy);
       const agora = Date.now();
       if(agora - ultimoEnvioGps < intervaloGpsMs) return;
       ultimoEnvioGps = agora;
@@ -449,6 +536,7 @@ function iniciarGPS(){
         lat: pos.coords.latitude,
         lng: pos.coords.longitude,
         acc: pos.coords.accuracy,
+        cor: corEscolhida || null,
         criado_em: new Date().toISOString()
       };
 
@@ -464,6 +552,13 @@ function iniciarGPS(){
     err => mostrarErro(mensagemErroGeo(err)),
     { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 }
   );
+}
+
+function pararGPS(){
+  if(gpsWatchId !== null){
+    navigator.geolocation.clearWatch(gpsWatchId);
+    gpsWatchId = null;
+  }
 }
 
 // ---------- Batimento (ping de conectividade) ----------
@@ -518,6 +613,7 @@ function mostrarToastCaptura(blob, facing){
   img.src = URL.createObjectURL(blob);
   texto.textContent = (facing === 'user' ? 'Selfie' : 'Foto') + ' enviada pro painel da viagem ✓';
   btnDesfazer.classList.remove('oculto');
+  try{ if(navigator.vibrate) navigator.vibrate(80); }catch(e){ /* alguns navegadores bloqueiam fora de interação direta */ }
   toast.classList.add('mostrar');
   clearTimeout(timeoutToast);
   timeoutToast = setTimeout(() => {
@@ -559,10 +655,14 @@ async function tirarFoto(facing){
     c.getContext('2d').drawImage(vid, 0, 0, c.width, c.height);
     stream.getTracks().forEach(t => t.stop());
 
-    const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.7));
+    const qualidade = (parseInt(document.getElementById('qualidadeFoto').value, 10) || 70) / 100;
+    const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', qualidade));
     const capturadoEm = new Date().toISOString();
     const nome = Date.now() + '_' + facing + '.jpg';
     const url = SB_URL + '/storage/v1/object/public/fotos/' + nome;
+    const campoLegenda = document.getElementById('legendaInput');
+    const legenda = campoLegenda.value.trim();
+    campoLegenda.value = '';
 
     // confirmação rápida pra quem tirou sempre ver o que foi capturado e
     // enviado — some sozinha em poucos segundos, não vira galeria permanente
@@ -588,6 +688,8 @@ async function tirarFoto(facing){
               lat: p.coords.latitude,
               lng: p.coords.longitude,
               foto_url: url,
+              cor: corEscolhida || null,
+              legenda: legenda || null,
               criado_em: capturadoEm
             })
           });
@@ -680,40 +782,227 @@ function formatarDiaFeed(iso){
   return d.toLocaleDateString('pt-BR', { day: '2-digit', month: 'long' });
 }
 
+let ultimasLinhasFeed = [];
+let primeiroFeed = true;
+
+function montarFiltroPessoas(linhas){
+  const select = document.getElementById('feedFiltroPessoa');
+  const atual = select.value;
+  const nomes = [...new Set(linhas.map(l => (l.nome && l.nome.trim()) || 'Alguém'))].sort();
+  select.innerHTML = '<option value="">Todos</option>' +
+    nomes.map(n => '<option value="' + n + '">' + n + '</option>').join('');
+  if(nomes.includes(atual)) select.value = atual;
+}
+
+function renderizarFeed(){
+  const filtroPessoa = document.getElementById('feedFiltroPessoa').value;
+  const busca = document.getElementById('feedBusca').value.trim().toLowerCase();
+
+  const linhas = ultimasLinhasFeed.filter(l => {
+    const nome = (l.nome && l.nome.trim()) || 'Alguém';
+    if(filtroPessoa && nome !== filtroPessoa) return false;
+    if(busca && !nome.toLowerCase().includes(busca)) return false;
+    return true;
+  });
+
+  const lista = document.getElementById('feedLista');
+  lista.innerHTML = '';
+  if(!linhas.length){
+    lista.innerHTML = '<p class="feed-vazio">Nada encontrado.</p>';
+    return;
+  }
+  let diaAnterior = null;
+  for(const l of linhas){
+    const nome = (l.nome && l.nome.trim()) || 'Alguém';
+    const dia = formatarDiaFeed(l.criado_em);
+    if(dia !== diaAnterior){
+      const cabecalho = document.createElement('div');
+      cabecalho.className = 'feed-dia';
+      cabecalho.textContent = dia;
+      lista.appendChild(cabecalho);
+      diaAnterior = dia;
+    }
+    const item = document.createElement('div');
+    item.className = 'feed-item';
+    let texto;
+    if(l.marco === 'cheguei') texto = '📍 <b>' + nome + '</b> chegou!';
+    else if(l.marco === 'entrou') texto = '👋 <b>' + nome + '</b> entrou no álbum';
+    else if(l.foto_url) texto = '📷 <b>' + nome + '</b> tirou uma foto' + (l.legenda ? ' — "' + l.legenda + '"' : '');
+    else texto = '📍 <b>' + nome + '</b> registrou a localização';
+    item.innerHTML = '<span>' + texto + '</span><span class="feed-hora">' + formatarHoraFeed(l.criado_em) + '</span>';
+    lista.appendChild(item);
+  }
+}
+
 async function atualizarFeed(){
   try{
     const resp = await fetch(
-      SB_URL + '/rest/v1/rastreio?select=id,nome,foto_url,criado_em&order=criado_em.desc&limit=30',
+      SB_URL + '/rest/v1/rastreio?select=id,nome,foto_url,criado_em,marco,legenda&order=criado_em.desc&limit=30',
       { headers: H }
     );
     if(!resp.ok) return;
     const linhas = await resp.json();
     if(!linhas.length) return;
-    if(linhas[0].id === ultimoIdFeed) return;
+    const houveMudanca = linhas[0].id !== ultimoIdFeed;
     ultimoIdFeed = linhas[0].id;
+    ultimasLinhasFeed = linhas;
+    montarFiltroPessoas(linhas);
+    renderizarFeed();
 
-    const lista = document.getElementById('feedLista');
-    lista.innerHTML = '';
-    let diaAnterior = null;
-    for(const l of linhas){
-      const nome = (l.nome && l.nome.trim()) || 'Alguém';
-      const dia = formatarDiaFeed(l.criado_em);
-      if(dia !== diaAnterior){
-        const cabecalho = document.createElement('div');
-        cabecalho.className = 'feed-dia';
-        cabecalho.textContent = dia;
-        lista.appendChild(cabecalho);
-        diaAnterior = dia;
-      }
-      const item = document.createElement('div');
-      item.className = 'feed-item';
-      item.innerHTML = l.foto_url
-        ? '<span>📷 <b>' + nome + '</b> tirou uma foto</span><span class="feed-hora">' + formatarHoraFeed(l.criado_em) + '</span>'
-        : '<span>📍 <b>' + nome + '</b> registrou a localização</span><span class="feed-hora">' + formatarHoraFeed(l.criado_em) + '</span>';
-      lista.appendChild(item);
+    if(houveMudanca && !primeiroFeed){
+      document.getElementById('feedBadge').classList.remove('oculto');
     }
+    primeiroFeed = false;
   }catch(e){ /* feed é só exibição; falha aqui não afeta o envio real */ }
 }
+
+document.getElementById('feedFiltroPessoa').onchange = renderizarFeed;
+document.getElementById('feedBusca').oninput = renderizarFeed;
+document.getElementById('cartaoDiario').addEventListener('click', () =>
+  document.getElementById('feedBadge').classList.add('oculto'));
+
+// ---------- Modo "só fotos" (desliga o GPS, deixa só a câmera) ----------
+function alternarSoFotos(){
+  const btn = document.getElementById('toggleSoFotos');
+  apenasFotos = !apenasFotos;
+  if(apenasFotos){
+    pararGPS();
+    btn.textContent = 'Ligar localização de novo';
+    btn.classList.add('ligado');
+    document.getElementById('precisaoGps').textContent = '';
+  } else {
+    iniciarGPS();
+    btn.textContent = 'Desligar localização (só fotos)';
+    btn.classList.remove('ligado');
+  }
+}
+
+// ---------- Cor escolhida na entrada ----------
+function montarSeletorDeCor(){
+  const container = document.getElementById('coresEscolha');
+  if(!container) return;
+  container.innerHTML = '';
+  for(const cor of PALETA_CORES){
+    const bolha = document.createElement('div');
+    bolha.className = 'cor-bolha' + (cor === corEscolhida ? ' selecionada' : '');
+    bolha.style.background = cor;
+    bolha.onclick = () => {
+      corEscolhida = cor;
+      localStorage.setItem('album_cor', cor);
+      container.querySelectorAll('.cor-bolha').forEach(b => b.classList.remove('selecionada'));
+      bolha.classList.add('selecionada');
+    };
+    container.appendChild(bolha);
+  }
+}
+
+// ---------- Nome da viagem (compartilhado, tabela config) ----------
+async function carregarNomeViagem(){
+  try{
+    const resp = await fetch(SB_URL + '/rest/v1/config?chave=eq.nome_viagem&select=valor', { headers: H });
+    if(!resp.ok) return;
+    const linhas = await resp.json();
+    if(linhas[0]?.valor) document.getElementById('nomeViagemTexto').textContent = linhas[0].valor;
+  }catch(e){ /* mantém o nome padrão se não conseguir carregar */ }
+}
+
+document.getElementById('nomeViagemTexto').onclick = async () => {
+  const atual = document.getElementById('nomeViagemTexto').textContent;
+  const novo = window.prompt('Nome da viagem (aparece pra todo mundo):', atual === 'Álbum ativo' ? '' : atual);
+  if(!novo || !novo.trim()) return;
+  document.getElementById('nomeViagemTexto').textContent = novo.trim();
+  try{
+    await fetch(SB_URL + '/rest/v1/config', {
+      method: 'POST',
+      headers: {...H, 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates,return=minimal'},
+      body: JSON.stringify({ chave: 'nome_viagem', valor: novo.trim() })
+    });
+  }catch(e){ /* fica certo só neste celular se a rede falhar */ }
+};
+
+// ---------- Checklist compartilhado ----------
+async function carregarChecklist(){
+  try{
+    const resp = await fetch(SB_URL + '/rest/v1/checklist?select=id,texto,feito&order=criado_em.asc', { headers: H });
+    if(!resp.ok) return;
+    const itens = await resp.json();
+    const lista = document.getElementById('checklistLista');
+    lista.innerHTML = '';
+    for(const item of itens){
+      const linha = document.createElement('div');
+      linha.className = 'checklist-item' + (item.feito ? ' feito' : '');
+      linha.innerHTML =
+        '<input type="checkbox" ' + (item.feito ? 'checked' : '') + '>' +
+        '<span>' + item.texto + '</span>' +
+        '<button>✕</button>';
+      linha.querySelector('input').onchange = async (e) => {
+        linha.classList.toggle('feito', e.target.checked);
+        try{
+          await fetch(SB_URL + '/rest/v1/checklist?id=eq.' + item.id, {
+            method: 'PATCH',
+            headers: {...H, 'Content-Type': 'application/json', Prefer: 'return=minimal'},
+            body: JSON.stringify({ feito: e.target.checked })
+          });
+        }catch(err){ /* próxima atualização da lista corrige se falhar */ }
+      };
+      linha.querySelector('button').onclick = async () => {
+        linha.remove();
+        try{ await fetch(SB_URL + '/rest/v1/checklist?id=eq.' + item.id, { method: 'DELETE', headers: H }); }
+        catch(err){ /* some da tela mesmo se a rede falhar agora */ }
+      };
+      lista.appendChild(linha);
+    }
+  }catch(e){ /* checklist é extra; falha aqui não afeta o resto do app */ }
+}
+
+document.getElementById('btnChecklistAdd').onclick = async () => {
+  const campo = document.getElementById('checklistInput');
+  const texto = campo.value.trim();
+  if(!texto) return;
+  campo.value = '';
+  try{
+    await fetch(SB_URL + '/rest/v1/checklist', {
+      method: 'POST',
+      headers: {...H, 'Content-Type': 'application/json', Prefer: 'return=minimal'},
+      body: JSON.stringify({ texto })
+    });
+  }catch(e){ /* ok, a lista recarrega e tenta de novo depois */ }
+  carregarChecklist();
+};
+
+// ---------- "Cheguei!" (marco manual, sem precisar tirar foto) ----------
+document.getElementById('btnCheguei').onclick = () => {
+  navigator.geolocation.getCurrentPosition(
+    p => {
+      enviarComFila(() => fetch(SB_URL + '/rest/v1/rastreio', {
+        method: 'POST',
+        headers: {...H, 'Content-Type': 'application/json', Prefer: 'return=minimal'},
+        body: JSON.stringify({
+          nome: nomeAtual,
+          lat: p.coords.latitude,
+          lng: p.coords.longitude,
+          cor: corEscolhida || null,
+          marco: 'cheguei',
+          criado_em: new Date().toISOString()
+        })
+      }));
+    },
+    err => mostrarErro(mensagemErroGeo(err)),
+    { enableHighAccuracy: true, timeout: 15000 }
+  );
+};
+
+// ---------- Resumo final (sob demanda, não apaga nada) ----------
+document.getElementById('btnEncerrarViagem').onclick = () => {
+  const dias = Math.max(1, Math.ceil((Date.now() - new Date(inicioViagemIso).getTime()) / 86400000));
+  document.getElementById('finalDias').textContent = dias;
+  document.getElementById('finalFotos').textContent = contFotos;
+  document.getElementById('finalGps').textContent = contGps;
+  document.getElementById('finalKm').textContent = (distanciaTotalM / 1000).toFixed(1) + ' km';
+  document.getElementById('modalResumoFinal').classList.add('aberto');
+};
+document.getElementById('btnFecharResumoFinal').onclick = () =>
+  document.getElementById('modalResumoFinal').classList.remove('aberto');
 
 // ---------- Fluxo inicial ----------
 if('serviceWorker' in navigator){
@@ -727,6 +1016,8 @@ window.addEventListener('load', () => {
   }
   const qr = document.getElementById('qrConvite');
   if(qr) qr.src = 'https://api.qrserver.com/v1/create-qr-code/?size=140x140&data=' + encodeURIComponent(location.href);
+  montarSeletorDeCor();
+  document.getElementById('qualidadeFoto').value = localStorage.getItem('album_qualidade') || '70';
   setTimeout(() => {
     document.getElementById('tela0').classList.add('oculto');
     document.getElementById('tela1').classList.remove('oculto');
@@ -786,9 +1077,21 @@ document.getElementById('start').onclick = async () => {
   pedirWakeLock();
   atualizarFeed();
   setInterval(atualizarFeed, INTERVALO_FEED_MS);
+  carregarNomeViagem();
+  carregarChecklist();
+  setInterval(carregarChecklist, 20000);
+
+  enviarComFila(() => fetch(SB_URL + '/rest/v1/rastreio', {
+    method: 'POST',
+    headers: {...H, 'Content-Type': 'application/json', Prefer: 'return=minimal'},
+    body: JSON.stringify({ nome: nomeAtual, cor: corEscolhida || null, marco: 'entrou', criado_em: new Date().toISOString() })
+  }));
 };
 
 document.getElementById('toggleEconomia').onclick = alternarEconomia;
+document.getElementById('toggleSoFotos').onclick = alternarSoFotos;
+document.getElementById('qualidadeFoto').onchange = (e) =>
+  localStorage.setItem('album_qualidade', e.target.value);
 
 document.getElementById('btnTentarDeNovo').onclick = () => {
   limparErro();
