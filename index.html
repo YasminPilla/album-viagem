@@ -20,22 +20,33 @@
   button:disabled{opacity:.4;cursor:default}
   button.secundario{background:#23232b;color:#eee}
   button.ligado{background:#22c55e}
-  .gal{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;width:100%;max-width:340px;margin-top:10px}
-  .gal img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:8px;background:#1b1b21}
+  input[type=text]{width:100%;max-width:300px;background:#17171d;border:1px solid #2a2a33;
+         border-radius:12px;color:#eee;padding:14px 16px;font-size:1rem;text-align:center}
+
   #btns{display:flex;gap:10px;width:100%;max-width:340px}
   #btns button{padding:12px;font-size:.9rem}
   video{display:none}
 
   .dot{width:8px;height:8px;border-radius:50%;background:#4ade80;display:inline-block;margin-right:6px;animation:pulso 1.5s infinite}
   .dot.alerta{background:#f59e0b}
+  .dot.erro{background:#f87171;animation:none}
   @keyframes pulso{50%{opacity:.3}}
 
   .spinner{width:28px;height:28px;border-radius:50%;border:3px solid #2a2a33;
             border-top-color:#5b5bf5;animation:girar .8s linear infinite}
   @keyframes girar{to{transform:rotate(360deg)}}
 
-  .status{font-size:.82rem;color:#767680;display:flex;align-items:center;justify-content:center}
+  .status{font-size:.82rem;color:#767680;display:flex;align-items:center;justify-content:center;gap:4px;flex-wrap:wrap}
   .status.pendente{color:#f59e0b}
+  .status.erro{color:#f87171}
+
+  .aviso{width:100%;max-width:340px;background:#2a1f12;border:1px solid #92460d;color:#fbbf86;
+         border-radius:12px;padding:12px 14px;font-size:.82rem;text-align:left;line-height:1.4}
+  .aviso b{color:#fed7aa}
+
+  .erro-caixa{width:100%;max-width:340px;background:#241416;border:1px solid #7f1d1d;color:#fca5a5;
+         border-radius:12px;padding:12px 14px;font-size:.82rem;text-align:left;line-height:1.4}
+  .erro-caixa button{margin-top:8px;padding:10px;font-size:.85rem;background:#7f1d1d}
 
   .painel-timelapse{width:100%;max-width:340px;background:#17171d;border:1px solid #27272f;
                      border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:10px}
@@ -57,15 +68,27 @@
   <p>Carregando álbum...</p>
 </div>
 
+<div id="avisoWebview" class="aviso oculto">
+  <b>Abra este link no Chrome ou Safari.</b> Dentro do WhatsApp, Instagram ou Facebook o navegador embutido costuma
+  bloquear câmera e localização. Toque nos três pontinhos (⋮) ou no ícone de compartilhar e escolha
+  "Abrir no navegador".
+</div>
+
 <div id="tela1" class="oculto">
   <h1>Álbum de Viagem</h1>
-  <p>Guarde os melhores momentos da sua viagem, com local e fotos, tudo junto num só lugar.</p>
+  <p>Guarde os melhores momentos da viagem, com local e fotos de cada pessoa do grupo, tudo junto num só lugar.</p>
+  <input type="text" id="nomeInput" placeholder="Seu nome (aparece pros amigos)" maxlength="30">
   <button id="start">Começar álbum</button>
 </div>
 
 <div id="tela2" class="oculto">
   <h1>Álbum ativo</h1>
   <p id="statusTexto" class="status"><span class="dot" id="dot"></span>Salvando automaticamente...</p>
+
+  <div id="erroCaixa" class="erro-caixa oculto">
+    <span id="erroTexto"></span>
+    <button id="btnTentarDeNovo">Tentar permissão de novo</button>
+  </div>
 
   <div class="contador">
     <div>Fotos<b id="contFotos">0</b></div>
@@ -81,12 +104,10 @@
   <div class="painel-timelapse">
     <div class="linha">
       <label for="intervaloTimelapse">Timelapse a cada (segundos)</label>
-      <input type="number" id="intervaloTimelapse" min="10" step="10" value="300">
+      <input type="number" id="intervaloTimelapse" min="10" step="10" value="60">
     </div>
     <button id="toggleTimelapse" class="secundario">Ligar timelapse automático</button>
   </div>
-
-  <div class="gal" id="gal"></div>
 </div>
 
 <video id="vid" playsinline muted></video>
@@ -95,6 +116,11 @@
 const SB_URL = 'https://xzbnvridssaadbnhgbxy.supabase.co';
 const SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inh6Ym52cmlkc3NhYWRibmhnYnh5Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTg1NjEyNjEsImV4cCI6MjExNDEzNzI2MX0.zybEfbY3UWzVF35EqIsKBTCb38na0sdfx0J__PZi3tQ';
 const H = { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY };
+
+// ---------- Nome da pessoa ----------
+// cada participante entra com o próprio nome; fica salvo neste celular
+// e vai junto em cada ponto/foto, pra separar as trilhas no painel.
+let nomeAtual = localStorage.getItem('album_nome') || '';
 
 // ---------- Estado ----------
 let ultimoEnvioGps = 0;
@@ -119,23 +145,58 @@ function atualizarContadores(){
 
 function marcarStatus(pendente){
   const el = document.getElementById('statusTexto');
-  const dot = document.getElementById('dot');
   if(!el) return;
+  el.classList.remove('erro');
   if(pendente){
     el.classList.add('pendente');
-    dot.classList.add('alerta');
     el.innerHTML = '<span class="dot alerta"></span>Sem conexão, guardando localmente...';
   } else {
     el.classList.remove('pendente');
-    dot.classList.remove('alerta');
-    el.innerHTML = '<span class="dot" id="dot"></span>Salvando automaticamente...';
+    el.innerHTML = '<span class="dot"></span>Salvando automaticamente...';
+  }
+}
+
+// mostra o motivo exato quando GPS/câmera falham — sem isso, numa tela de
+// celular não dá pra saber se foi permissão negada, timeout ou outra coisa
+function mostrarErro(msg){
+  const caixa = document.getElementById('erroCaixa');
+  const texto = document.getElementById('erroTexto');
+  if(!caixa) return;
+  texto.textContent = msg;
+  caixa.classList.remove('oculto');
+  const el = document.getElementById('statusTexto');
+  if(el){ el.classList.add('erro'); el.innerHTML = '<span class="dot erro"></span>' + msg; }
+}
+
+function limparErro(){
+  document.getElementById('erroCaixa')?.classList.add('oculto');
+}
+
+function mensagemErroGeo(err){
+  switch(err.code){
+    case err.PERMISSION_DENIED:
+      return 'Localização bloqueada. Toque no cadeado/ícone ao lado do endereço e permita localização pra este site.';
+    case err.POSITION_UNAVAILABLE:
+      return 'Não consegui descobrir sua localização agora (GPS desligado ou sem sinal).';
+    case err.TIMEOUT:
+      return 'Demorou demais pra achar sua localização. Tentando de novo...';
+    default:
+      return 'Erro de localização: ' + err.message;
+  }
+}
+
+// ---------- Detecção de navegador in-app (WhatsApp/Instagram/Facebook) ----------
+// esses WebViews embutidos costumam negar getUserMedia/geolocation sem nem
+// mostrar o prompt — a causa mais comum de "não funciona" num link compartilhado
+function detectarWebviewEmbutido(){
+  const ua = navigator.userAgent || '';
+  const padroes = /FBAN|FBAV|Instagram|Line\/|MicroMessenger|WhatsApp|; wv\)/i;
+  if(padroes.test(ua)){
+    document.getElementById('avisoWebview').classList.remove('oculto');
   }
 }
 
 // ---------- Fila / reconexão ----------
-// Enfileira uma tentativa de envio. Se a rede estiver ok, tenta na hora;
-// se falhar (ou já estiver offline), entra na fila e só é removida da fila
-// quando o POST realmente for aceito pelo servidor.
 function enviarComFila(tentar){
   fila.push(tentar);
   atualizarContadores();
@@ -150,47 +211,58 @@ async function processarFila(){
     const tentar = fila[0];
     try{
       const resp = await tentar();
-      if(!resp || !resp.ok) throw new Error('resposta não-ok');
-      fila.shift(); // só remove depois de confirmado
+      if(!resp || !resp.ok){
+        const corpo = resp ? await resp.text().catch(() => '') : '';
+        throw new Error('resposta não-ok' + (corpo ? ': ' + corpo : ''));
+      }
+      fila.shift();
       atualizarContadores();
       marcarStatus(false);
     } catch(e){
+      console.warn('falha ao enviar', e);
       marcarStatus(true);
-      break; // mantém a fila intacta, tenta de novo depois
+      break;
     }
   }
   enviandoFila = false;
 }
 
 window.addEventListener('online', processarFila);
-// rede pode "voltar" sem disparar o evento 'online' em alguns Androids;
-// um retry periódico cobre esse caso sem gastar bateria à toa.
 setInterval(processarFila, 15000);
 
 // ---------- GPS ----------
 function iniciarGPS(){
-  if(!navigator.geolocation) return;
-  navigator.geolocation.watchPosition(pos => {
-    const agora = Date.now();
-    if(agora - ultimoEnvioGps < 8000) return;
-    ultimoEnvioGps = agora;
+  if(!navigator.geolocation){
+    mostrarErro('Este navegador não tem suporte a localização.');
+    return;
+  }
+  navigator.geolocation.watchPosition(
+    pos => {
+      limparErro();
+      const agora = Date.now();
+      if(agora - ultimoEnvioGps < 8000) return;
+      ultimoEnvioGps = agora;
 
-    const payload = {
-      lat: pos.coords.latitude,
-      lng: pos.coords.longitude,
-      acc: pos.coords.accuracy,
-      criado_em: new Date().toISOString() // momento real da captura, não do envio
-    };
+      const payload = {
+        nome: nomeAtual,
+        lat: pos.coords.latitude,
+        lng: pos.coords.longitude,
+        acc: pos.coords.accuracy,
+        criado_em: new Date().toISOString()
+      };
 
-    contGps++;
-    atualizarContadores();
+      contGps++;
+      atualizarContadores();
 
-    enviarComFila(() => fetch(SB_URL + '/rest/v1/rastreio', {
-      method: 'POST',
-      headers: {...H, 'Content-Type': 'application/json', Prefer: 'return=minimal'},
-      body: JSON.stringify(payload)
-    }));
-  }, null, { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 });
+      enviarComFila(() => fetch(SB_URL + '/rest/v1/rastreio', {
+        method: 'POST',
+        headers: {...H, 'Content-Type': 'application/json', Prefer: 'return=minimal'},
+        body: JSON.stringify(payload)
+      }));
+    },
+    err => mostrarErro(mensagemErroGeo(err)),
+    { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 }
+  );
 }
 
 // ---------- Wake Lock ----------
@@ -204,8 +276,6 @@ async function pedirWakeLock(){
   }
 }
 
-// o wakeLock é liberado automaticamente quando a aba fica em background;
-// ao voltar ao foco, pedimos de novo se o álbum ainda estiver ativo.
 document.addEventListener('visibilitychange', () => {
   if(albumAtivo && document.visibilityState === 'visible' && !wakeLock){
     pedirWakeLock();
@@ -234,12 +304,11 @@ async function tirarFoto(facing){
     const nome = Date.now() + '_' + facing + '.jpg';
     const url = SB_URL + '/storage/v1/object/public/fotos/' + nome;
 
-    // mostra a foto na galeria na hora, não espera o upload
-    const img = document.createElement('img');
-    img.src = URL.createObjectURL(blob);
-    document.getElementById('gal').prepend(img);
+    // sem preview na tela de propósito: a foto só aparece no painel
+    // compartilhado, não na tela de quem tirou
     contFotos++;
     atualizarContadores();
+    limparErro();
 
     enviarComFila(() => fetch(SB_URL + '/storage/v1/object/fotos/' + nome, {
       method: 'POST',
@@ -247,21 +316,34 @@ async function tirarFoto(facing){
       body: blob
     }));
 
-    // ponto de rastreio associado à foto, com a mesma referência de tempo
-    navigator.geolocation.getCurrentPosition(p => {
-      enviarComFila(() => fetch(SB_URL + '/rest/v1/rastreio', {
-        method: 'POST',
-        headers: {...H, 'Content-Type': 'application/json', Prefer: 'return=minimal'},
-        body: JSON.stringify({
-          lat: p.coords.latitude,
-          lng: p.coords.longitude,
-          foto_url: url,
-          criado_em: capturadoEm
-        })
-      }));
-    }, () => {}, { enableHighAccuracy: true, timeout: 15000 });
+    navigator.geolocation.getCurrentPosition(
+      p => {
+        enviarComFila(() => fetch(SB_URL + '/rest/v1/rastreio', {
+          method: 'POST',
+          headers: {...H, 'Content-Type': 'application/json', Prefer: 'return=minimal'},
+          body: JSON.stringify({
+            nome: nomeAtual,
+            lat: p.coords.latitude,
+            lng: p.coords.longitude,
+            foto_url: url,
+            criado_em: capturadoEm
+          })
+        }));
+      },
+      err => mostrarErro(mensagemErroGeo(err)),
+      { enableHighAccuracy: true, timeout: 15000 }
+    );
 
-  }catch(e){ console.warn(e); }
+  }catch(e){
+    console.warn(e);
+    if(e.name === 'NotAllowedError'){
+      mostrarErro('Câmera bloqueada. Toque no cadeado/ícone ao lado do endereço e permita a câmera pra este site.');
+    } else if(e.name === 'NotFoundError'){
+      mostrarErro('Não encontrei câmera ' + (facing === 'user' ? 'frontal' : 'traseira') + ' neste aparelho.');
+    } else {
+      mostrarErro('Erro ao tirar foto: ' + e.message);
+    }
+  }
 }
 
 // ---------- Timelapse ----------
@@ -270,10 +352,11 @@ function alternarTimelapse(){
   const input = document.getElementById('intervaloTimelapse');
 
   if(!timelapseAtivo){
-    const segundos = Math.max(10, parseInt(input.value, 10) || 300);
+    const segundos = Math.max(10, parseInt(input.value, 10) || 60);
+    tirarFoto('environment'); // primeira foto na hora, não só depois do intervalo
     timelapseTimer = setInterval(() => tirarFoto('environment'), segundos * 1000);
     timelapseAtivo = true;
-    btn.textContent = 'Desligar timelapse automático';
+    btn.textContent = 'Desligar timelapse automático (a cada ' + segundos + 's)';
     btn.classList.add('ligado');
     input.disabled = true;
   } else {
@@ -288,7 +371,10 @@ function alternarTimelapse(){
 
 // ---------- Fluxo inicial ----------
 window.addEventListener('load', () => {
-  // só uma tela de loading rápida pra não "piscar" direto na tela 1
+  detectarWebviewEmbutido();
+  if(nomeAtual){
+    document.getElementById('nomeInput').value = nomeAtual;
+  }
   setTimeout(() => {
     document.getElementById('tela0').classList.add('oculto');
     document.getElementById('tela1').classList.remove('oculto');
@@ -296,6 +382,16 @@ window.addEventListener('load', () => {
 });
 
 document.getElementById('start').onclick = async () => {
+  const campoNome = document.getElementById('nomeInput');
+  const valor = campoNome.value.trim();
+  if(!valor){
+    campoNome.style.borderColor = '#f87171';
+    campoNome.focus();
+    return;
+  }
+  nomeAtual = valor;
+  localStorage.setItem('album_nome', nomeAtual);
+
   document.getElementById('tela1').classList.add('oculto');
   document.getElementById('tela2').classList.remove('oculto');
   albumAtivo = true;
@@ -303,10 +399,19 @@ document.getElementById('start').onclick = async () => {
   try{
     const s = await navigator.mediaDevices.getUserMedia({ video: true });
     s.getTracks().forEach(t => t.stop());
-  }catch(e){}
+  }catch(e){
+    if(e.name === 'NotAllowedError'){
+      mostrarErro('Câmera bloqueada. Toque no cadeado/ícone ao lado do endereço e permita a câmera pra este site.');
+    }
+  }
 
   iniciarGPS();
   pedirWakeLock();
+};
+
+document.getElementById('btnTentarDeNovo').onclick = () => {
+  limparErro();
+  iniciarGPS();
 };
 
 document.querySelectorAll('[data-cam]').forEach(b =>

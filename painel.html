@@ -30,7 +30,19 @@
   .leaflet-popup-content-wrapper{background:#17171d;color:#eee;border-radius:10px}
   .leaflet-popup-tip{background:#17171d}
   .popup-foto{width:220px;max-width:60vw;border-radius:8px;display:block;margin-bottom:6px}
+  .popup-nome{font-size:.85rem;font-weight:600;margin-bottom:2px}
   .popup-hora{font-size:.75rem;color:#9a9aa2}
+
+  .legenda{position:fixed;left:12px;bottom:12px;z-index:1000;
+           background:#17171dee;border:1px solid #27272f;border-radius:12px;
+           padding:10px 12px;max-width:220px;max-height:40vh;overflow-y:auto;
+           display:flex;flex-direction:column;gap:8px}
+  .legenda-item{display:flex;align-items:center;gap:8px;font-size:.8rem}
+  .legenda-cor{width:12px;height:12px;border-radius:50%;flex-shrink:0}
+  .legenda-nome{font-weight:600}
+  .legenda-hora{color:#767680;font-size:.7rem;display:block}
+  .legenda-item{cursor:pointer;opacity:1;transition:opacity .15s}
+  .legenda-item.apagado{opacity:.35}
 
   .vazio{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;
          flex-direction:column;gap:10px;text-align:center;padding:24px;color:#9a9aa2}
@@ -44,8 +56,9 @@
 </header>
 
 <div id="mapa"></div>
+<div id="legenda" class="legenda" style="display:none"></div>
 <div id="vazio" class="vazio" style="display:none">
-  <p>Nenhum ponto registrado ainda.<br>Assim que o álbum começar a salvar, a trilha aparece aqui.</p>
+  <p>Nenhum ponto registrado ainda.<br>Assim que alguém do grupo começar a salvar, a trilha aparece aqui.</p>
 </div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
@@ -58,21 +71,50 @@ const H = { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY };
 
 const INTERVALO_ATUALIZACAO_MS = 6000;
 
-const mapa = L.map('mapa', { zoomControl: true });
+// paleta fixa (não aleatória) pra cada pessoa manter sempre a mesma cor
+// entre atualizações, mesmo que a ordem dos nomes mude
+const PALETA = ['#5b5bf5', '#4ade80', '#f59e0b', '#f87171', '#38bdf8', '#e879f9', '#facc15', '#fb923c'];
+function corDoNome(nome){
+  let h = 0;
+  for(let i = 0; i < nome.length; i++) h = (h * 31 + nome.charCodeAt(i)) >>> 0;
+  return PALETA[h % PALETA.length];
+}
+
+const mapa = L.map('mapa', {
+  zoomControl: true,
+  dragging: true,
+  touchZoom: true,
+  scrollWheelZoom: true,
+  doubleClickZoom: true,
+  boxZoom: true,
+  keyboard: true,
+  tap: true
+});
 L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
   attribution: '&copy; OpenStreetMap',
   maxZoom: 19
 }).addTo(mapa);
 
 let camadaMarcadores = L.layerGroup().addTo(mapa);
-let linhaTrilha = null;
+let linhasPorPessoa = {};   // nome -> L.Polyline
+let marcadoresCamadaPorPessoa = {}; // nome -> L.LayerGroup (pra ligar/desligar pela legenda)
+let pessoasOcultas = new Set(); // nomes escondidos pelo clique na legenda
 let primeiraCarga = true;
-let ultimoIdVisto = null; // evita redesenhar quando nada mudou
+let ultimoIdVisto = null;
 
 function formatarHora(iso){
   try{
     return new Date(iso).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'medium' });
   }catch(e){ return iso; }
+}
+
+function formatarRelativo(iso){
+  const diffMs = Date.now() - new Date(iso).getTime();
+  const min = Math.round(diffMs / 60000);
+  if(min < 1) return 'agora';
+  if(min < 60) return 'há ' + min + ' min';
+  const h = Math.round(min / 60);
+  return 'há ' + h + 'h';
 }
 
 function marcarStatus(ok){
@@ -84,17 +126,14 @@ function marcarStatus(ok){
 
 async function carregarPontos(){
   try{
-    // ordem por criado_em garante a sequência real de deslocamento,
-    // mesmo quando um ponto chegou atrasado (fila offline do app)
     const resp = await fetch(
-      SB_URL + '/rest/v1/rastreio?select=id,lat,lng,foto_url,criado_em&order=criado_em.asc',
+      SB_URL + '/rest/v1/rastreio?select=id,nome,lat,lng,foto_url,criado_em&order=criado_em.asc',
       { headers: H }
     );
     if(!resp.ok) throw new Error('falha ao buscar pontos');
     const pontos = await resp.json();
     marcarStatus(true);
 
-    // nada novo desde a última vez: não redesenha (economiza bateria/CPU)
     const ultimoAgora = pontos.length ? pontos[pontos.length - 1].id : null;
     if(ultimoAgora === ultimoIdVisto && !primeiraCarga) return;
     ultimoIdVisto = ultimoAgora;
@@ -105,48 +144,121 @@ async function carregarPontos(){
   }
 }
 
+function agruparPorPessoa(pontos){
+  const grupos = {};
+  for(const p of pontos){
+    if(typeof p.lat !== 'number' || typeof p.lng !== 'number') continue;
+    const nome = (p.nome && p.nome.trim()) || 'Sem nome';
+    if(!grupos[nome]) grupos[nome] = [];
+    grupos[nome].push(p);
+  }
+  return grupos;
+}
+
+function desenharLegenda(grupos){
+  const legenda = document.getElementById('legenda');
+  const nomes = Object.keys(grupos).sort();
+  if(!nomes.length){ legenda.style.display = 'none'; return; }
+  legenda.style.display = 'flex';
+  legenda.innerHTML = '';
+
+  for(const nome of nomes){
+    const pontosDoNome = grupos[nome];
+    const ultimo = pontosDoNome[pontosDoNome.length - 1];
+    const item = document.createElement('div');
+    item.className = 'legenda-item' + (pessoasOcultas.has(nome) ? ' apagado' : '');
+    item.innerHTML =
+      '<span class="legenda-cor" style="background:' + corDoNome(nome) + '"></span>' +
+      '<span><span class="legenda-nome">' + nome + '</span>' +
+      '<span class="legenda-hora">' + formatarRelativo(ultimo.criado_em) + '</span></span>';
+    item.onclick = () => {
+      if(pessoasOcultas.has(nome)) pessoasOcultas.delete(nome);
+      else pessoasOcultas.add(nome);
+      item.classList.toggle('apagado');
+      aplicarVisibilidade();
+    };
+    legenda.appendChild(item);
+  }
+}
+
+function aplicarVisibilidade(){
+  for(const nome of Object.keys(linhasPorPessoa)){
+    const escondido = pessoasOcultas.has(nome);
+    const linha = linhasPorPessoa[nome];
+    const marcadores = marcadoresCamadaPorPessoa[nome];
+    if(escondido){
+      mapa.removeLayer(linha);
+      mapa.removeLayer(marcadores);
+    } else {
+      linha.addTo(mapa);
+      marcadores.addTo(mapa);
+    }
+  }
+}
+
 function desenharPontos(pontos){
   const vazio = document.getElementById('vazio');
 
+  // limpa tudo e redesenha — volume esperado (algumas centenas de pontos
+  // numa viagem de poucos dias) não justifica a complexidade de diff incremental
+  camadaMarcadores.clearLayers();
+  for(const nome of Object.keys(linhasPorPessoa)){
+    mapa.removeLayer(linhasPorPessoa[nome]);
+    mapa.removeLayer(marcadoresCamadaPorPessoa[nome]);
+  }
+  linhasPorPessoa = {};
+  marcadoresCamadaPorPessoa = {};
+
   if(!pontos.length){
     vazio.style.display = 'flex';
-    camadaMarcadores.clearLayers();
-    if(linhaTrilha){ mapa.removeLayer(linhaTrilha); linhaTrilha = null; }
+    document.getElementById('legenda').style.display = 'none';
     return;
   }
   vazio.style.display = 'none';
 
-  camadaMarcadores.clearLayers();
+  const grupos = agruparPorPessoa(pontos);
+  desenharLegenda(grupos);
 
-  const coords = [];
-  for(const p of pontos){
-    if(typeof p.lat !== 'number' || typeof p.lng !== 'number') continue;
-    coords.push([p.lat, p.lng]);
+  const todasCoords = [];
 
-    const marcador = L.circleMarker([p.lat, p.lng], {
-      radius: p.foto_url ? 7 : 4,
-      color: p.foto_url ? '#5b5bf5' : '#4ade80',
-      fillColor: p.foto_url ? '#5b5bf5' : '#4ade80',
-      fillOpacity: .9,
-      weight: 2
-    });
+  for(const nome of Object.keys(grupos)){
+    const cor = corDoNome(nome);
+    const camadaPessoa = L.layerGroup();
+    const coords = [];
 
-    let conteudo = '<div class="popup-hora">' + formatarHora(p.criado_em) + '</div>';
-    if(p.foto_url){
-      conteudo = '<img class="popup-foto" src="' + p.foto_url + '" loading="lazy">' + conteudo;
+    for(const p of grupos[nome]){
+      coords.push([p.lat, p.lng]);
+      todasCoords.push([p.lat, p.lng]);
+
+      const marcador = L.circleMarker([p.lat, p.lng], {
+        radius: p.foto_url ? 7 : 4,
+        color: cor,
+        fillColor: cor,
+        fillOpacity: .9,
+        weight: 2
+      });
+
+      let conteudo = '<div class="popup-nome">' + nome + '</div>' +
+                      '<div class="popup-hora">' + formatarHora(p.criado_em) + '</div>';
+      if(p.foto_url){
+        conteudo = '<img class="popup-foto" src="' + p.foto_url + '" loading="lazy">' + conteudo;
+      }
+      marcador.bindPopup(conteudo);
+      marcador.addTo(camadaPessoa);
     }
-    marcador.bindPopup(conteudo);
-    marcador.addTo(camadaMarcadores);
+
+    const linha = L.polyline(coords, { color: cor, weight: 3, opacity: .6 });
+    linhasPorPessoa[nome] = linha;
+    marcadoresCamadaPorPessoa[nome] = camadaPessoa;
+
+    if(!pessoasOcultas.has(nome)){
+      linha.addTo(mapa);
+      camadaPessoa.addTo(mapa);
+    }
   }
 
-  // trilha ligando os pontos na ordem cronológica (criado_em.asc)
-  if(linhaTrilha) mapa.removeLayer(linhaTrilha);
-  if(coords.length > 1){
-    linhaTrilha = L.polyline(coords, { color: '#5b5bf5', weight: 3, opacity: .6 }).addTo(mapa);
-  }
-
-  if(primeiraCarga){
-    const bounds = L.latLngBounds(coords);
+  if(primeiraCarga && todasCoords.length){
+    const bounds = L.latLngBounds(todasCoords);
     mapa.fitBounds(bounds, { padding: [40, 40], maxZoom: 16 });
     primeiraCarga = false;
   }
