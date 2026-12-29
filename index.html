@@ -25,6 +25,14 @@
 
   #btns{display:flex;gap:10px;width:100%;max-width:340px}
   #btns button{padding:12px;font-size:.9rem}
+
+  .minha-galeria{width:100%;max-width:340px;display:flex;flex-direction:column;gap:10px}
+  .linha-galeria{display:flex;align-items:center;justify-content:space-between}
+  .linha-galeria span{font-size:.9rem;color:#b4b4bc;font-weight:600}
+  .pequeno{width:auto;padding:8px 14px;font-size:.82rem}
+  .gal{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;width:100%}
+  .gal img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:8px;background:#1b1b21}
+  .gal-dica{font-size:.78rem;color:#767680;text-align:left}
   video{display:none}
 
   .dot{width:8px;height:8px;border-radius:50%;background:#4ade80;display:inline-block;margin-right:6px;animation:pulso 1.5s infinite}
@@ -59,6 +67,14 @@
   .contador b{color:#eee;font-size:1rem;display:block}
 
   .oculto{display:none !important}
+
+  .toast-captura{position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(10px);
+       display:flex;align-items:center;gap:10px;background:#17171dee;border:1px solid #2a2a33;
+       border-radius:14px;padding:8px 14px 8px 8px;opacity:0;pointer-events:none;
+       transition:opacity .25s,transform .25s;z-index:50;max-width:280px}
+  .toast-captura.mostrar{opacity:1;transform:translateX(-50%) translateY(0)}
+  .toast-captura img{width:40px;height:40px;object-fit:cover;border-radius:8px;flex-shrink:0}
+  .toast-captura span{font-size:.82rem;color:#eee;text-align:left;line-height:1.3}
 </style>
 </head>
 <body>
@@ -108,9 +124,21 @@
     </div>
     <button id="toggleTimelapse" class="secundario">Ligar timelapse automático</button>
   </div>
+
+  <div class="minha-galeria">
+    <div class="linha-galeria">
+      <span>Minha galeria</span>
+      <button id="btnAdicionarFotos" class="secundario pequeno">+ Adicionar fotos</button>
+    </div>
+    <p class="gal-dica">Escolha fotos da sua própria galeria só pra guardar aqui no álbum — elas ficam só
+      neste celular, não vão pro painel do grupo.</p>
+    <input type="file" id="inputGaleria" accept="image/*" multiple class="oculto">
+    <div class="gal" id="galPessoal"></div>
+  </div>
 </div>
 
 <video id="vid" playsinline muted></video>
+<div id="toastCaptura" class="toast-captura"><img id="toastImg" alt=""><span id="toastTexto"></span></div>
 
 <script>
 const SB_URL = 'https://xzbnvridssaadbnhgbxy.supabase.co';
@@ -282,6 +310,22 @@ document.addEventListener('visibilitychange', () => {
   }
 });
 
+// ---------- Confirmação visual de captura automática ----------
+// cada foto tirada (manual ou timelapse) mostra por alguns segundos uma
+// miniatura + aviso de envio, pra quem está com o celular sempre saber
+// o que foi capturado e mandado — some sozinha, não fica salva na tela.
+let timeoutToast = null;
+function mostrarToastCaptura(blob, facing){
+  const toast = document.getElementById('toastCaptura');
+  const img = document.getElementById('toastImg');
+  const texto = document.getElementById('toastTexto');
+  img.src = URL.createObjectURL(blob);
+  texto.textContent = (facing === 'user' ? 'Selfie' : 'Foto') + ' enviada pro painel da viagem ✓';
+  toast.classList.add('mostrar');
+  clearTimeout(timeoutToast);
+  timeoutToast = setTimeout(() => toast.classList.remove('mostrar'), 4000);
+}
+
 // ---------- Fotos ----------
 async function tirarFoto(facing){
   try{
@@ -304,8 +348,9 @@ async function tirarFoto(facing){
     const nome = Date.now() + '_' + facing + '.jpg';
     const url = SB_URL + '/storage/v1/object/public/fotos/' + nome;
 
-    // sem preview na tela de propósito: a foto só aparece no painel
-    // compartilhado, não na tela de quem tirou
+    // confirmação rápida pra quem tirou sempre ver o que foi capturado e
+    // enviado — some sozinha em poucos segundos, não vira galeria permanente
+    mostrarToastCaptura(blob, facing);
     contFotos++;
     atualizarContadores();
     limparErro();
@@ -418,6 +463,25 @@ document.querySelectorAll('[data-cam]').forEach(b =>
   b.onclick = () => tirarFoto(b.dataset.cam));
 
 document.getElementById('toggleTimelapse').onclick = alternarTimelapse;
+
+// ---------- Galeria pessoal (local, escolhida pela pessoa) ----------
+// só pra visual / sensação de álbum de verdade: a pessoa escolhe fotos que
+// já tem no celular e elas ficam só aqui, nunca sobem pro Supabase.
+// As fotos tiradas pelo app (botões/timelapse) continuam sem preview,
+// indo direto pro painel do grupo — são coisas separadas de propósito.
+document.getElementById('btnAdicionarFotos').onclick = () =>
+  document.getElementById('inputGaleria').click();
+
+document.getElementById('inputGaleria').onchange = (e) => {
+  const arquivos = Array.from(e.target.files || []);
+  const destino = document.getElementById('galPessoal');
+  for(const arquivo of arquivos){
+    const img = document.createElement('img');
+    img.src = URL.createObjectURL(arquivo);
+    destino.prepend(img);
+  }
+  e.target.value = ''; // permite escolher os mesmos arquivos de novo depois
+};
 </script>
 </body>
 </html>
