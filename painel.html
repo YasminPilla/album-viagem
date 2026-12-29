@@ -13,6 +13,7 @@
   *{margin:0;padding:0;box-sizing:border-box}
   html,body{height:100%}
   body{font-family:-apple-system,system-ui,sans-serif;background:#0f0f12;color:#eee}
+  .ic{display:inline-block;vertical-align:-3px;flex-shrink:0}
 
   header{position:fixed;top:0;left:0;right:0;z-index:1000;
          display:flex;align-items:center;justify-content:space-between;
@@ -73,7 +74,8 @@
 
   .lightbox{position:fixed;inset:0;z-index:2000;background:#000000e6;display:none;
          align-items:center;justify-content:center;padding:24px}
-  .lightbox.aberta{display:flex}
+  .lightbox.aberta{display:flex;animation:entrada .2s ease both}
+  @keyframes entrada{from{opacity:0}to{opacity:1}}
   .lightbox img{max-width:100%;max-height:100%;border-radius:8px}
   .lightbox-fechar{position:fixed;top:16px;right:16px;background:#17171dee;color:#eee;
          border:1px solid #27272f;border-radius:50%;width:36px;height:36px;font-size:1.1rem;
@@ -82,7 +84,8 @@
   .barra-acoes{position:fixed;right:12px;top:64px;z-index:1000;display:flex;flex-direction:column;gap:8px;
          align-items:flex-end}
   .barra-acoes button{background:#17171dee;border:1px solid #27272f;color:#eee;border-radius:10px;
-         padding:8px 12px;font-size:.78rem;cursor:pointer;white-space:nowrap}
+         padding:8px 12px;font-size:.78rem;cursor:pointer;white-space:nowrap;
+         display:flex;align-items:center;gap:7px}
 
   select#filtroDia{background:#17171dee;border:1px solid #27272f;color:#eee;border-radius:10px;
          padding:8px 10px;font-size:.78rem}
@@ -93,7 +96,7 @@
 
   #abaFotos{position:fixed;inset:0;top:0;z-index:900;background:#0f0f12;display:none;
          overflow-y:auto;padding:76px 12px 24px}
-  #abaFotos.aberta{display:block}
+  #abaFotos.aberta{display:block;animation:entrada .2s ease both}
   .fotos-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px;max-width:1100px;margin:0 auto}
   .foto-card{background:#17171d;border:1px solid #27272f;border-radius:12px;overflow:hidden}
   .foto-card img{width:100%;aspect-ratio:1;object-fit:cover;display:block;cursor:pointer}
@@ -118,7 +121,8 @@
 <body>
 
 <div id="telaPin">
-  <h1>🔒 <span id="pinTitulo">Código de acesso</span></h1>
+  <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#ff8a4c" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+  <h1 id="pinTitulo">Código de acesso</h1>
   <p id="pinDica">Peça o código pra quem já está no grupo.</p>
   <input type="text" id="pinInput" placeholder="Código do grupo" maxlength="20" autocomplete="off">
   <p class="pin-erro" id="pinErro"></p>
@@ -132,12 +136,12 @@
 
 <div class="barra-acoes">
   <select id="filtroDia"><option value="">Todos os dias</option></select>
-  <button id="btnVerTudo">🔍 Ver todo mundo</button>
-  <button id="btnAbrirFotos">🖼️ Ver fotos</button>
-  <button id="btnTelaCheia">⛶ Tela cheia</button>
-  <button id="btnExportar">🖨️ Exportar mapa</button>
-  <button id="btnZip">⬇️ Baixar fotos (zip)</button>
-  <button id="btnColagem">🧩 Colagem das favoritas</button>
+  <button id="btnVerTudo"><svg class="ic" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none"/><line x1="12" y1="2" x2="12" y2="5"/><line x1="12" y1="19" x2="12" y2="22"/><line x1="2" y1="12" x2="5" y2="12"/><line x1="19" y1="12" x2="22" y2="12"/></svg> Ver todo mundo</button>
+  <button id="btnAbrirFotos"><svg class="ic" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.3" cy="9.5" r="1.6"/><polyline points="21,15.5 15,10 5,18"/></svg> Ver fotos</button>
+  <button id="btnTelaCheia"><svg class="ic" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4,9 4,4 9,4"/><polyline points="15,4 20,4 20,9"/><polyline points="20,15 20,20 15,20"/><polyline points="9,20 4,20 4,15"/></svg> Tela cheia</button>
+  <button id="btnExportar"><svg class="ic" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9V3h12v6"/><rect x="4" y="9" width="16" height="8" rx="1"/><path d="M6 17v4h12v-4"/></svg> Exportar mapa</button>
+  <button id="btnZip"><svg class="ic" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v11"/><polyline points="7,10 12,15 17,10"/><path d="M4 19h16"/></svg> Baixar fotos (zip)</button>
+  <button id="btnColagem"><svg class="ic" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12,3 21,8 12,13 3,8"/><polyline points="3,13 12,18 21,13"/></svg> Colagem das favoritas</button>
 </div>
 
 <div id="mapa"></div>
@@ -165,6 +169,13 @@ const SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJ
 const H = { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY };
 
 const INTERVALO_ATUALIZACAO_MS = 6000;
+
+// ícones em SVG (em vez de emoji) pra ficar igual em qualquer aparelho —
+// emoji de coração/estrela rendem muito diferente entre Android e iPhone
+const ICONE_CORACAO = '<svg class="ic" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20.3s-7.2-4.4-9.6-9A5 5 0 0 1 12 6.3a5 5 0 0 1 9.6 5c-2.4 4.6-9.6 9-9.6 9z"/></svg>';
+const ICONE_ESTRELA = '<svg class="ic" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12,3 14.7,9 21,9.5 16,13.8 17.6,20 12,16.5 6.4,20 8,13.8 3,9.5 9.3,9"/></svg>';
+const ICONE_ESTRELA_CHEIA = '<svg class="ic" width="13" height="13" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12,3 14.7,9 21,9.5 16,13.8 17.6,20 12,16.5 6.4,20 8,13.8 3,9.5 9.3,9"/></svg>';
+const ICONE_ENVIAR = '<svg class="ic" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="21" y1="3" x2="11" y2="13"/><polygon points="21,3 15,21 11,13 3,9"/></svg>';
 
 // paleta fixa (não aleatória) pra cada pessoa manter sempre a mesma cor
 // entre atualizações, mesmo que a ordem dos nomes mude
@@ -443,9 +454,9 @@ function desenharPontos(pontos, forcarFit){
         conteudo = '<img class="popup-foto" src="' + p.foto_url + '" data-foto="' + p.foto_url + '" loading="lazy">' + conteudo +
           (p.legenda ? '<div class="popup-hora">"' + p.legenda + '"</div>' : '') +
           '<div class="popup-acoes">' +
-            '<button class="popup-btn' + (p.curtidas ? '' : '') + '" data-curtir="' + p.id + '" data-curtidas="' + (p.curtidas || 0) + '">❤️ ' + (p.curtidas || 0) + '</button>' +
-            '<button class="popup-btn' + (p.favorita ? ' favoritada' : '') + '" data-favoritar="' + p.id + '" data-favorita="' + (p.favorita ? '1' : '0') + '">⭐ ' + (p.favorita ? 'Favorita' : 'Favoritar') + '</button>' +
-            '<button class="popup-btn" data-whatsapp="' + p.foto_url + '">📤 Zap</button>' +
+            '<button class="popup-btn" data-curtir="' + p.id + '" data-curtidas="' + (p.curtidas || 0) + '">' + ICONE_CORACAO + ' <span>' + (p.curtidas || 0) + '</span></button>' +
+            '<button class="popup-btn' + (p.favorita ? ' favoritada' : '') + '" data-favoritar="' + p.id + '" data-favorita="' + (p.favorita ? '1' : '0') + '">' + (p.favorita ? ICONE_ESTRELA_CHEIA : ICONE_ESTRELA) + ' <span>' + (p.favorita ? 'Favorita' : 'Favoritar') + '</span></button>' +
+            '<button class="popup-btn" data-whatsapp="' + p.foto_url + '">' + ICONE_ENVIAR + ' <span>Zap</span></button>' +
           '</div>' +
           '<div class="popup-comentarios" data-comentarios-de="' + p.id + '"><span style="font-size:.72rem;color:#767680">Carregando comentários...</span></div>' +
           '<div class="popup-comentario-form" data-comentario-form="' + p.id + '">' +
@@ -500,7 +511,7 @@ function ligarAcoesPopup(popup){
   if(btnCurtir) btnCurtir.onclick = async () => {
     const id = btnCurtir.dataset.curtir;
     const novo = parseInt(btnCurtir.dataset.curtidas, 10) + 1;
-    btnCurtir.textContent = '❤️ ' + novo;
+    btnCurtir.querySelector('span').textContent = novo;
     btnCurtir.dataset.curtidas = novo;
     try{
       await fetch(SB_URL + '/rest/v1/rastreio?id=eq.' + id, {
@@ -515,7 +526,7 @@ function ligarAcoesPopup(popup){
   if(btnFav) btnFav.onclick = async () => {
     const id = btnFav.dataset.favoritar;
     const ligar = btnFav.dataset.favorita !== '1';
-    btnFav.textContent = '⭐ ' + (ligar ? 'Favorita' : 'Favoritar');
+    btnFav.innerHTML = (ligar ? ICONE_ESTRELA_CHEIA : ICONE_ESTRELA) + ' <span>' + (ligar ? 'Favorita' : 'Favoritar') + '</span>';
     btnFav.classList.toggle('favoritada', ligar);
     btnFav.dataset.favorita = ligar ? '1' : '0';
     try{
