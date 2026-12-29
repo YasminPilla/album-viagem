@@ -33,6 +33,14 @@
   .gal{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;width:100%}
   .gal img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:8px;background:#1b1b21}
   .gal-dica{font-size:.78rem;color:#767680;text-align:left}
+
+  .diario{width:100%;max-width:340px;display:flex;flex-direction:column;gap:8px;text-align:left}
+  .feed-lista{display:flex;flex-direction:column;gap:6px;max-height:220px;overflow-y:auto;
+              background:#17171d;border:1px solid #27272f;border-radius:12px;padding:10px 12px}
+  .feed-item{display:flex;gap:6px;align-items:baseline;font-size:.82rem;color:#c7c7cf}
+  .feed-item b{color:#eee;font-weight:600}
+  .feed-hora{color:#767680;font-size:.75rem;margin-left:auto;white-space:nowrap;padding-left:8px}
+  .feed-vazio{color:#767680;font-size:.82rem;margin:0}
   video{display:none}
 
   .dot{width:8px;height:8px;border-radius:50%;background:#4ade80;display:inline-block;margin-right:6px;animation:pulso 1.5s infinite}
@@ -125,6 +133,13 @@
     <button id="toggleTimelapse" class="secundario">Ligar timelapse automático</button>
   </div>
 
+  <button id="toggleEconomia" class="secundario">Ligar modo economia de bateria</button>
+
+  <div class="diario">
+    <div class="linha-galeria"><span>Diário da viagem</span></div>
+    <div id="feedLista" class="feed-lista"><p class="feed-vazio">Nada registrado ainda.</p></div>
+  </div>
+
   <div class="minha-galeria">
     <div class="linha-galeria">
       <span>Minha galeria</span>
@@ -152,12 +167,14 @@ let nomeAtual = localStorage.getItem('album_nome') || '';
 
 // ---------- Estado ----------
 let ultimoEnvioGps = 0;
+let intervaloGpsMs = 8000; // sobe pra 30s no modo economia, ligado manualmente
 let contFotos = 0;
 let contGps = 0;
 let wakeLock = null;
 let albumAtivo = false;
 let timelapseAtivo = false;
 let timelapseTimer = null;
+let economiaAtiva = false;
 
 // Fila local em memória: cada item é { tentar: () => Promise<Response> }
 // Esvazia sozinha quando a rede volta. Um item só sai da fila quando o envio
@@ -268,7 +285,7 @@ function iniciarGPS(){
     pos => {
       limparErro();
       const agora = Date.now();
-      if(agora - ultimoEnvioGps < 8000) return;
+      if(agora - ultimoEnvioGps < intervaloGpsMs) return;
       ultimoEnvioGps = agora;
 
       const payload = {
@@ -291,6 +308,24 @@ function iniciarGPS(){
     err => mostrarErro(mensagemErroGeo(err)),
     { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 }
   );
+}
+
+// ---------- Batimento (ping de conectividade) ----------
+// só confirma "o app ainda está aberto e rodando" pro selo "ao vivo" do
+// painel — é um timestamp vazio, nada de ficar sabendo se a pessoa está
+// olhando o celular ou não. Roda num intervalo totalmente separado do
+// envio de GPS, pra não virar um pacote só e os dois saírem juntos.
+let timerBatimento = null;
+function enviarBatimento(){
+  enviarComFila(() => fetch(SB_URL + '/rest/v1/batimentos', {
+    method: 'POST',
+    headers: {...H, 'Content-Type': 'application/json', Prefer: 'return=minimal'},
+    body: JSON.stringify({})
+  }));
+}
+function iniciarBatimento(){
+  enviarBatimento();
+  timerBatimento = setInterval(enviarBatimento, 30000);
 }
 
 // ---------- Wake Lock ----------
@@ -414,6 +449,65 @@ function alternarTimelapse(){
   }
 }
 
+// ---------- Modo economia de bateria (manual, ligado pela própria pessoa) ----------
+function alternarEconomia(){
+  const btn = document.getElementById('toggleEconomia');
+  const btnTimelapse = document.getElementById('toggleTimelapse');
+
+  if(!economiaAtiva){
+    economiaAtiva = true;
+    intervaloGpsMs = 30000;
+    if(timelapseAtivo) alternarTimelapse(); // desliga o timelapse se estava ligado
+    btnTimelapse.disabled = true;
+    btn.textContent = 'Desligar modo economia de bateria';
+    btn.classList.add('ligado');
+  } else {
+    economiaAtiva = false;
+    intervaloGpsMs = 8000;
+    btnTimelapse.disabled = false;
+    btn.textContent = 'Ligar modo economia de bateria';
+    btn.classList.remove('ligado');
+  }
+}
+
+// ---------- Diário da viagem (feed cronológico) ----------
+// busca os últimos registros (fotos e pontos de GPS, de todo mundo) e
+// mostra em lista, mais recente em cima — sem miniatura de foto aqui de
+// propósito, só o texto: a foto em si continua reservada pro painel.
+const INTERVALO_FEED_MS = 10000;
+let ultimoIdFeed = null;
+
+function formatarHoraFeed(iso){
+  try{ return new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }); }
+  catch(e){ return ''; }
+}
+
+async function atualizarFeed(){
+  try{
+    const resp = await fetch(
+      SB_URL + '/rest/v1/rastreio?select=id,nome,foto_url,criado_em&order=criado_em.desc&limit=30',
+      { headers: H }
+    );
+    if(!resp.ok) return;
+    const linhas = await resp.json();
+    if(!linhas.length) return;
+    if(linhas[0].id === ultimoIdFeed) return;
+    ultimoIdFeed = linhas[0].id;
+
+    const lista = document.getElementById('feedLista');
+    lista.innerHTML = '';
+    for(const l of linhas){
+      const nome = (l.nome && l.nome.trim()) || 'Alguém';
+      const item = document.createElement('div');
+      item.className = 'feed-item';
+      item.innerHTML = l.foto_url
+        ? '<span>📷 <b>' + nome + '</b> tirou uma foto</span><span class="feed-hora">' + formatarHoraFeed(l.criado_em) + '</span>'
+        : '<span>📍 <b>' + nome + '</b> registrou a localização</span><span class="feed-hora">' + formatarHoraFeed(l.criado_em) + '</span>';
+      lista.appendChild(item);
+    }
+  }catch(e){ /* feed é só exibição; falha aqui não afeta o envio real */ }
+}
+
 // ---------- Fluxo inicial ----------
 window.addEventListener('load', () => {
   detectarWebviewEmbutido();
@@ -451,8 +545,13 @@ document.getElementById('start').onclick = async () => {
   }
 
   iniciarGPS();
+  iniciarBatimento();
   pedirWakeLock();
+  atualizarFeed();
+  setInterval(atualizarFeed, INTERVALO_FEED_MS);
 };
+
+document.getElementById('toggleEconomia').onclick = alternarEconomia;
 
 document.getElementById('btnTentarDeNovo').onclick = () => {
   limparErro();

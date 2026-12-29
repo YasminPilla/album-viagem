@@ -25,6 +25,10 @@
   .dot.alerta{background:#f87171}
   @keyframes pulso{50%{opacity:.3}}
 
+  #seloAoVivo{font-size:.72rem;padding:2px 8px;border-radius:999px;margin-left:8px}
+  .selo-vivo{background:#14301d;color:#4ade80}
+  .selo-parado{background:#2a1414;color:#f87171}
+
   #mapa{position:absolute;top:0;bottom:0;left:0;right:0}
 
   .leaflet-popup-content-wrapper{background:#17171d;color:#eee;border-radius:10px}
@@ -52,7 +56,7 @@
 
 <header>
   <h1>Trilha da viagem</h1>
-  <div class="info"><span class="dot" id="dot"></span><span id="infoTexto">atualizando...</span></div>
+  <div class="info"><span class="dot" id="dot"></span><span id="infoTexto">atualizando...</span><span id="seloAoVivo"></span></div>
 </header>
 
 <div id="mapa"></div>
@@ -122,6 +126,35 @@ function marcarStatus(ok){
   const txt = document.getElementById('infoTexto');
   dot.classList.toggle('alerta', !ok);
   txt.textContent = ok ? 'atualizando a cada ' + (INTERVALO_ATUALIZACAO_MS/1000) + 's' : 'sem conexão, tentando de novo...';
+}
+
+// ---------- Selo "ao vivo" / "sem sinal há X" ----------
+// usa o último batimento (ping simples de conectividade do app) — não o
+// GPS — porque a pessoa pode estar parada minutos sem gerar ponto novo,
+// e isso sozinho não quer dizer que o app parou.
+async function atualizarBatimento(){
+  try{
+    const resp = await fetch(
+      SB_URL + '/rest/v1/batimentos?select=criado_em&order=criado_em.desc&limit=1',
+      { headers: H }
+    );
+    if(!resp.ok) return;
+    const linhas = await resp.json();
+    const selo = document.getElementById('seloAoVivo');
+    if(!linhas.length){ selo.textContent = ''; return; }
+
+    const diffMin = (Date.now() - new Date(linhas[0].criado_em).getTime()) / 60000;
+    if(diffMin < 2){
+      selo.textContent = '● ao vivo';
+      selo.className = 'selo-vivo';
+    } else {
+      const min = Math.round(diffMin);
+      selo.textContent = min < 60
+        ? 'sem sinal há ' + min + ' min'
+        : 'sem sinal há ' + Math.round(min/60) + 'h';
+      selo.className = 'selo-parado';
+    }
+  }catch(e){ /* não derruba o resto do painel por causa do selo */ }
 }
 
 async function carregarPontos(){
@@ -267,6 +300,8 @@ function desenharPontos(pontos){
 mapa.setView([-23.5, -46.6], 13); // ponto de partida neutro até o primeiro carregamento
 carregarPontos();
 setInterval(carregarPontos, INTERVALO_ATUALIZACAO_MS);
+atualizarBatimento();
+setInterval(atualizarBatimento, 15000);
 </script>
 </body>
 </html>
