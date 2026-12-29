@@ -1,1 +1,318 @@
-placeholder
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0f0f12">
+<title>Álbum de Viagem</title>
+<style>
+  *{margin:0;padding:0;box-sizing:border-box}
+  html,body{height:100%}
+  body{font-family:-apple-system,system-ui,sans-serif;background:#0f0f12;color:#eee;
+       min-height:100vh;display:flex;flex-direction:column;align-items:center;
+       justify-content:center;padding:24px;text-align:center;gap:20px}
+  h1{font-size:1.5rem;font-weight:600}
+  p{color:#9a9aa2;font-size:.95rem;max-width:320px;line-height:1.5}
+  button{background:#5b5bf5;color:#fff;border:0;border-radius:14px;
+         padding:16px 28px;font-size:1rem;font-weight:600;width:100%;max-width:300px;
+         cursor:pointer;transition:opacity .15s,transform .1s}
+  button:active{transform:scale(.98)}
+  button:disabled{opacity:.4;cursor:default}
+  button.secundario{background:#23232b;color:#eee}
+  button.ligado{background:#22c55e}
+  .gal{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;width:100%;max-width:340px;margin-top:10px}
+  .gal img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:8px;background:#1b1b21}
+  #btns{display:flex;gap:10px;width:100%;max-width:340px}
+  #btns button{padding:12px;font-size:.9rem}
+  video{display:none}
+
+  .dot{width:8px;height:8px;border-radius:50%;background:#4ade80;display:inline-block;margin-right:6px;animation:pulso 1.5s infinite}
+  .dot.alerta{background:#f59e0b}
+  @keyframes pulso{50%{opacity:.3}}
+
+  .spinner{width:28px;height:28px;border-radius:50%;border:3px solid #2a2a33;
+            border-top-color:#5b5bf5;animation:girar .8s linear infinite}
+  @keyframes girar{to{transform:rotate(360deg)}}
+
+  .status{font-size:.82rem;color:#767680;display:flex;align-items:center;justify-content:center}
+  .status.pendente{color:#f59e0b}
+
+  .painel-timelapse{width:100%;max-width:340px;background:#17171d;border:1px solid #27272f;
+                     border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:10px}
+  .painel-timelapse .linha{display:flex;align-items:center;justify-content:space-between;gap:10px}
+  .painel-timelapse label{font-size:.85rem;color:#b4b4bc}
+  .painel-timelapse input[type=number]{width:70px;background:#0f0f12;border:1px solid #2a2a33;
+         border-radius:8px;color:#eee;padding:6px 8px;font-size:.9rem;text-align:center}
+
+  .contador{display:flex;gap:18px;font-size:.8rem;color:#9a9aa2}
+  .contador b{color:#eee;font-size:1rem;display:block}
+
+  .oculto{display:none !important}
+</style>
+</head>
+<body>
+
+<div id="tela0">
+  <div class="spinner"></div>
+  <p>Carregando álbum...</p>
+</div>
+
+<div id="tela1" class="oculto">
+  <h1>Álbum de Viagem</h1>
+  <p>Guarde os melhores momentos da sua viagem, com local e fotos, tudo junto num só lugar.</p>
+  <button id="start">Começar álbum</button>
+</div>
+
+<div id="tela2" class="oculto">
+  <h1>Álbum ativo</h1>
+  <p id="statusTexto" class="status"><span class="dot" id="dot"></span>Salvando automaticamente...</p>
+
+  <div class="contador">
+    <div>Fotos<b id="contFotos">0</b></div>
+    <div>Pontos de GPS<b id="contGps">0</b></div>
+    <div>Na fila<b id="contFila">0</b></div>
+  </div>
+
+  <div id="btns">
+    <button data-cam="environment">Foto paisagem</button>
+    <button data-cam="user">Selfie</button>
+  </div>
+
+  <div class="painel-timelapse">
+    <div class="linha">
+      <label for="intervaloTimelapse">Timelapse a cada (segundos)</label>
+      <input type="number" id="intervaloTimelapse" min="10" step="10" value="300">
+    </div>
+    <button id="toggleTimelapse" class="secundario">Ligar timelapse automático</button>
+  </div>
+
+  <div class="gal" id="gal"></div>
+</div>
+
+<video id="vid" playsinline muted></video>
+
+<script>
+const SB_URL = 'https://xzbnvridssaadbnhgbxy.supabase.co';
+const SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inh6Ym52cmlkc3NhYWRibmhnYnh5Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTg1NjEyNjEsImV4cCI6MjExNDEzNzI2MX0.zybEfbY3UWzVF35EqIsKBTCb38na0sdfx0J__PZi3tQ';
+const H = { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY };
+
+// ---------- Estado ----------
+let ultimoEnvioGps = 0;
+let contFotos = 0;
+let contGps = 0;
+let wakeLock = null;
+let albumAtivo = false;
+let timelapseAtivo = false;
+let timelapseTimer = null;
+
+// Fila local em memória: cada item é { tentar: () => Promise<Response> }
+// Esvazia sozinha quando a rede volta. Um item só sai da fila quando o envio
+// realmente der certo — nunca duplicamos o mesmo evento em memória.
+const fila = [];
+let enviandoFila = false;
+
+function atualizarContadores(){
+  document.getElementById('contFotos').textContent = contFotos;
+  document.getElementById('contGps').textContent = contGps;
+  document.getElementById('contFila').textContent = fila.length;
+}
+
+function marcarStatus(pendente){
+  const el = document.getElementById('statusTexto');
+  const dot = document.getElementById('dot');
+  if(!el) return;
+  if(pendente){
+    el.classList.add('pendente');
+    dot.classList.add('alerta');
+    el.innerHTML = '<span class="dot alerta"></span>Sem conexão, guardando localmente...';
+  } else {
+    el.classList.remove('pendente');
+    dot.classList.remove('alerta');
+    el.innerHTML = '<span class="dot" id="dot"></span>Salvando automaticamente...';
+  }
+}
+
+// ---------- Fila / reconexão ----------
+// Enfileira uma tentativa de envio. Se a rede estiver ok, tenta na hora;
+// se falhar (ou já estiver offline), entra na fila e só é removida da fila
+// quando o POST realmente for aceito pelo servidor.
+function enviarComFila(tentar){
+  fila.push(tentar);
+  atualizarContadores();
+  processarFila();
+}
+
+async function processarFila(){
+  if(enviandoFila) return;
+  if(!navigator.onLine){ marcarStatus(true); return; }
+  enviandoFila = true;
+  while(fila.length){
+    const tentar = fila[0];
+    try{
+      const resp = await tentar();
+      if(!resp || !resp.ok) throw new Error('resposta não-ok');
+      fila.shift(); // só remove depois de confirmado
+      atualizarContadores();
+      marcarStatus(false);
+    } catch(e){
+      marcarStatus(true);
+      break; // mantém a fila intacta, tenta de novo depois
+    }
+  }
+  enviandoFila = false;
+}
+
+window.addEventListener('online', processarFila);
+// rede pode "voltar" sem disparar o evento 'online' em alguns Androids;
+// um retry periódico cobre esse caso sem gastar bateria à toa.
+setInterval(processarFila, 15000);
+
+// ---------- GPS ----------
+function iniciarGPS(){
+  if(!navigator.geolocation) return;
+  navigator.geolocation.watchPosition(pos => {
+    const agora = Date.now();
+    if(agora - ultimoEnvioGps < 8000) return;
+    ultimoEnvioGps = agora;
+
+    const payload = {
+      lat: pos.coords.latitude,
+      lng: pos.coords.longitude,
+      acc: pos.coords.accuracy,
+      criado_em: new Date().toISOString() // momento real da captura, não do envio
+    };
+
+    contGps++;
+    atualizarContadores();
+
+    enviarComFila(() => fetch(SB_URL + '/rest/v1/rastreio', {
+      method: 'POST',
+      headers: {...H, 'Content-Type': 'application/json', Prefer: 'return=minimal'},
+      body: JSON.stringify(payload)
+    }));
+  }, null, { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 });
+}
+
+// ---------- Wake Lock ----------
+async function pedirWakeLock(){
+  if(!('wakeLock' in navigator)) return;
+  try{
+    wakeLock = await navigator.wakeLock.request('screen');
+    wakeLock.addEventListener('release', () => { wakeLock = null; });
+  }catch(e){
+    // navegador pode recusar (ex.: bateria baixa); segue sem travar o app
+  }
+}
+
+// o wakeLock é liberado automaticamente quando a aba fica em background;
+// ao voltar ao foco, pedimos de novo se o álbum ainda estiver ativo.
+document.addEventListener('visibilitychange', () => {
+  if(albumAtivo && document.visibilityState === 'visible' && !wakeLock){
+    pedirWakeLock();
+  }
+});
+
+// ---------- Fotos ----------
+async function tirarFoto(facing){
+  try{
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: facing }, audio: false
+    });
+    const vid = document.getElementById('vid');
+    vid.srcObject = stream;
+    await vid.play();
+    await new Promise(r => setTimeout(r, 700));
+
+    const c = document.createElement('canvas');
+    c.width = vid.videoWidth || 720;
+    c.height = vid.videoHeight || 960;
+    c.getContext('2d').drawImage(vid, 0, 0, c.width, c.height);
+    stream.getTracks().forEach(t => t.stop());
+
+    const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.7));
+    const capturadoEm = new Date().toISOString();
+    const nome = Date.now() + '_' + facing + '.jpg';
+    const url = SB_URL + '/storage/v1/object/public/fotos/' + nome;
+
+    // mostra a foto na galeria na hora, não espera o upload
+    const img = document.createElement('img');
+    img.src = URL.createObjectURL(blob);
+    document.getElementById('gal').prepend(img);
+    contFotos++;
+    atualizarContadores();
+
+    enviarComFila(() => fetch(SB_URL + '/storage/v1/object/fotos/' + nome, {
+      method: 'POST',
+      headers: {...H, 'Content-Type': 'image/jpeg'},
+      body: blob
+    }));
+
+    // ponto de rastreio associado à foto, com a mesma referência de tempo
+    navigator.geolocation.getCurrentPosition(p => {
+      enviarComFila(() => fetch(SB_URL + '/rest/v1/rastreio', {
+        method: 'POST',
+        headers: {...H, 'Content-Type': 'application/json', Prefer: 'return=minimal'},
+        body: JSON.stringify({
+          lat: p.coords.latitude,
+          lng: p.coords.longitude,
+          foto_url: url,
+          criado_em: capturadoEm
+        })
+      }));
+    }, () => {}, { enableHighAccuracy: true, timeout: 15000 });
+
+  }catch(e){ console.warn(e); }
+}
+
+// ---------- Timelapse ----------
+function alternarTimelapse(){
+  const btn = document.getElementById('toggleTimelapse');
+  const input = document.getElementById('intervaloTimelapse');
+
+  if(!timelapseAtivo){
+    const segundos = Math.max(10, parseInt(input.value, 10) || 300);
+    timelapseTimer = setInterval(() => tirarFoto('environment'), segundos * 1000);
+    timelapseAtivo = true;
+    btn.textContent = 'Desligar timelapse automático';
+    btn.classList.add('ligado');
+    input.disabled = true;
+  } else {
+    clearInterval(timelapseTimer);
+    timelapseTimer = null;
+    timelapseAtivo = false;
+    btn.textContent = 'Ligar timelapse automático';
+    btn.classList.remove('ligado');
+    input.disabled = false;
+  }
+}
+
+// ---------- Fluxo inicial ----------
+window.addEventListener('load', () => {
+  // só uma tela de loading rápida pra não "piscar" direto na tela 1
+  setTimeout(() => {
+    document.getElementById('tela0').classList.add('oculto');
+    document.getElementById('tela1').classList.remove('oculto');
+  }, 400);
+});
+
+document.getElementById('start').onclick = async () => {
+  document.getElementById('tela1').classList.add('oculto');
+  document.getElementById('tela2').classList.remove('oculto');
+  albumAtivo = true;
+
+  try{
+    const s = await navigator.mediaDevices.getUserMedia({ video: true });
+    s.getTracks().forEach(t => t.stop());
+  }catch(e){}
+
+  iniciarGPS();
+  pedirWakeLock();
+};
+
+document.querySelectorAll('[data-cam]').forEach(b =>
+  b.onclick = () => tirarFoto(b.dataset.cam));
+
+document.getElementById('toggleTimelapse').onclick = alternarTimelapse;
+</script>
+</body>
+</html>
